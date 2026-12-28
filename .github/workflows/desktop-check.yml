@@ -12,6 +12,15 @@ name: desktop-check
 on:
   workflow_dispatch:
   push:
+    paths-ignore:
+      - 'README*.md'
+      - 'docs/**/*.md'
+      - 'docs/**/*.png'
+      - 'docs/**/*.jpg'
+      - 'docs/**/*.jpeg'
+      - 'docs/**/*.webp'
+      - 'docs/**/*.gif'
+      - 'docs/**/*.svg'
     branches:
       - 'feat/**'
       - 'fix/**'

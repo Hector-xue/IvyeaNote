@@ -4,8 +4,18 @@ name: ci
 
 on:
   push:
+    paths-ignore: &docs
+      - 'README*.md'
+      - 'docs/**/*.md'
+      - 'docs/**/*.png'
+      - 'docs/**/*.jpg'
+      - 'docs/**/*.jpeg'
+      - 'docs/**/*.webp'
+      - 'docs/**/*.gif'
+      - 'docs/**/*.svg'
     branches: [main]
   pull_request:
+    paths-ignore: *docs
 
 jobs:
   check:
