@@ -1,54 +1,57 @@
-[![Ivyea Note · 本地优先的 Markdown 笔记](docs/brand/cover.png)](https://note.ivyea.com/)
+[![Ivyea Note](docs/brand/cover.webp)](https://note.ivyea.com/)
+
+**中文** · [English](README_EN.md)　 [下载](#下载安装) · [打开网页版](https://note.ivyea.com/app/) · [看演示](https://note.ivyea.com/#preview) · [自建同步](#自建同步) · [使用指南](docs/使用指南-Web与桌面端.md)
 
 # Ivyea Note
 
-**在自己的文件夹里写笔记，让 AI 带你找回当时的依据。**
+**本地优先的 Markdown 笔记。** 在电脑文件夹里写日记、整理研究资料，用双向链接和知识图谱找回上下文。需要时再接入 AI，或在自己的设备之间同步。
 
-写完一篇复盘，过两周想起当时改过一个参数，却记不清原因。你可以从今天的日记沿双链翻到原文，也可以问笔记库，让模型根据本机检索到的片段回答。合上电脑前，把待办同步到手机，第二天接着做。
+[MIT 开源](LICENSE) · [v0.11.40](https://github.com/Hector-xue/IvyeaNote/releases/tag/v0.11.40) · Windows、macOS、Linux、Android 和 Web
 
-[官网](https://note.ivyea.com/) · [下载](https://github.com/Hector-xue/IvyeaNote/releases/latest) · [使用指南](docs/使用指南-Web与桌面端.md) · [自建同步](#自建同步) · [接入 Agent](docs/Agent接入-MCP.md) · [MIT](LICENSE)
+![一周的声音，记录沿河散步听见的声音、日期和下一次出门的待办](docs/demo/note-reading.webp)
 
-![桌面编辑器展示演示笔记的表格、待办、大纲和反向链接](docs/assets/shot-desktop.png)
+[看 14 秒操作实录](https://note.ivyea.com/#preview)　v0.11.40 网页版，浏览器本地示例库。画面中的 9 篇笔记均为虚构内容。
 
-<sub>产品实拍，示例库由[截图脚本](desktop/scripts/portal-shots.mjs)生成。截图中的数字仅用于演示。</sub>
+## 下载安装
+
+- [Windows x64](https://note.ivyea.com/download/IvyeaNote-Setup.exe) · [Android 通用 APK](https://note.ivyea.com/download/IvyeaNote-android.apk)
+- macOS　[Apple Silicon](https://note.ivyea.com/download/IvyeaNote-mac-arm64.dmg) · [Intel](https://note.ivyea.com/download/IvyeaNote-mac-x64.dmg)
+- Linux amd64　[Debian / Ubuntu](https://note.ivyea.com/download/IvyeaNote-linux-amd64.deb) · [AppImage](https://note.ivyea.com/download/IvyeaNote-linux-amd64.AppImage)
+
+桌面版可在应用内检查更新，Android 可从[发行页](https://github.com/Hector-xue/IvyeaNote/releases/latest)获取新版。v0.11.40 的新设备首次同步按云端最终状态对账。登录续期修复需要一并更新服务端。[更新记录](CHANGELOG.md)
 
 ## 写下第一篇
 
-1. 安装后选「新建空白库」。已有 Markdown 目录可选「打开本地文件夹」，也可以从 Obsidian 导入。先用一份副本体验。
-2. 新建一篇「项目复盘」，写下决策与原因。再打开今日日记，输入 `[[项目复盘]]`。回到复盘页，从反向链接就能找到这篇日记。
-3. 在文件管理器里打开桌面笔记库，正文就是普通的 `.md` 文件。写作、双链和本地搜索都能离线用，无需账号。同步与 AI 可以稍后分别开启。
+1. 打开桌面版，选「新建空白库」。如果已有 Markdown 文件夹或 Obsidian 库，先备份，再用副本试用。桌面版可直接读写文件夹里的 `.md` 文件，写作、链接和搜索无需联网或注册。
+2. 新建《清晨的船笛》，记下「周五 06:35，旧渡口，一长一短」。再建《一周的声音》，输入 `[[清晨的船笛]]`。回到第一篇，从反向链接就能找到周记。
+3. 一段时间后，只记得「船笛」两个字。在侧栏搜索，沿命中段落回到记录，再打开局部图谱，找到同一天的日记与待整理的录音。下图里的完整示例库命中 5 篇。
 
-| 平台 | 安装包 |
-| --- | --- |
-| Windows x64 | [安装程序](https://note.ivyea.com/download/IvyeaNote-Setup.exe) |
-| macOS | [Apple Silicon](https://note.ivyea.com/download/IvyeaNote-mac-arm64.dmg) · [Intel](https://note.ivyea.com/download/IvyeaNote-mac-x64.dmg) |
-| Linux amd64 | [Debian / Ubuntu](https://note.ivyea.com/download/IvyeaNote-linux-amd64.deb) · [AppImage](https://note.ivyea.com/download/IvyeaNote-linux-amd64.AppImage) |
-| Android | [通用 APK](https://note.ivyea.com/download/IvyeaNote-android.apk) |
-| 同步服务 | [Linux、macOS、Windows 各有 amd64 和 arm64 包](https://github.com/Hector-xue/IvyeaNote/releases/latest) |
+![搜索船笛，侧栏列出五篇匹配笔记](docs/demo/note-search.webp)
 
-本文对应 [v0.11.40](https://github.com/Hector-xue/IvyeaNote/releases/tag/v0.11.40)。这一版调整了新设备首轮同步，按云端最终状态对账。登录续期的改进需要同步更新服务端。桌面版可在应用内检查更新，Android 通过发布页获取新版。[完整更新记录](CHANGELOG.md)
+<details>
+<summary>看局部图谱、附件与版本历史</summary>
 
-## 从零散记录到可检索的资料库
+![一周的声音及其关联笔记，8 个节点、14 条连接](docs/demo/note-graph.webp)
 
 - **写长文**。实时预览表格、图片、脚注和引用，切换分栏或阅读模式。用模板、标签和每日笔记积累材料，导出 PDF 分享定稿。
 - **找上下文**。输入关键词，侧栏显示命中段落。中文二元组分词与 BM25 负责全文检索。图谱能展示双链和普通 Markdown 链接，也能聚焦某一篇附近的笔记。
 - **整理资料**。拖入附件，在应用里查看 PDF、图片和 HTML，或打开 Obsidian `.base` 表格视图。HTML 默认禁用脚本，确认来源后可在沙箱运行，工具保存的数据可随同名 `.data.json` 文件同步。
 - **找回旧稿**。打开历史对照版本再恢复。每篇的常规本机快照至少间隔 5 分钟，最多保留 30 天、50 份。开启同步后还可查看服务端版本和云端已删除项。
 
+</details>
+
 ## AI 如何读写笔记
 
-在「设置 → AI」填入 OpenAI 兼容的接口地址和模型名，按服务要求填写 API Key，再测试连接。可用远程服务，也可使用本机的 Ollama 或 LM Studio。使用第三方接口前，请确认相应内容可以发给该服务。
+在「设置 → AI」填写 OpenAI 兼容的地址、模型名和按需提供的 API Key，再测试连接。可用本机 Ollama、LM Studio 或远程服务。使用第三方接口前请确认资料允许外发。
 
-| 你想做的事 | 哪些内容会交给模型 |
-| --- | --- |
-| 改一段文字 | 选中内容后校对、精简、润色、扩写或翻译。先看改动对照，点「应用」才写回，之后仍能撤销。 |
-| 整理一篇文章 | 选择摘要、标题、待办、标签或「问这篇笔记」等动作。处理范围依动作而定，可涉及正文。 |
-| 回顾整个项目 | 「问整个笔记库」先在本机检索，再把问题和相关摘录交给模型。回答按提示标注出处，可回原文核对。 |
+- **改一段话。** 选中段落，校对、精简或翻译。先看对照，点「应用」才写回，之后仍可撤销。
+- **整理一篇文章。** 生成标题、标签、摘要或待办。处理范围依动作而定，可能包含正文。
+- **问整个笔记库。** 试问「哪天在渡口听见了什么？」应用先在本机检索，再向模型提交问题和相关摘录。回到引用原文核对时间与地点。
 
 <details>
 <summary>查看 AI 菜单、检索上限与限制</summary>
 
-![演示笔记上的 AI 编辑菜单](docs/assets/shot-ai.png)
+![早期示例库中的 AI 编辑菜单](docs/assets/shot-ai.png)
 
 [检索器](desktop/src/lib/retrieve.ts)默认最多取 5 篇，每篇摘录按 1,600 个字符、总计 6,000 个字符分配预算。按整行取材时，单行过长可能超出预算。检索依赖词语匹配。首次零命中时，应用还可能把问题发给模型，生成相关说法后再查。模型可能漏掉材料或误解原文，请核对引用。
 
@@ -58,7 +61,9 @@
 
 ## 从电脑接着写到手机
 
-<img src="docs/assets/shot-mobile.png" alt="Android 尺寸下的笔记编辑界面，虚构示例库" width="265" />
+<img src="docs/demo/note-phone.webp" width="275" alt="同一篇一周的声音，手机宽度的 Web 阅读界面" />
+
+<sub>同一浏览器示例库的窄屏实拍，未进行跨设备传输。</sub>
 
 **电脑常开，手机在同一局域网。** 在桌面版打开「设置 → 同步 → 在这台电脑上开启同步」，生成 6 位配对码。手机连同一个 Wi-Fi，进入「开启同步 → 找找附近的电脑」，选中电脑后输入配对码。发现不了设备时，先看「连接诊断」，再检查防火墙和访客网络隔离。电脑关机期间仍可在手机本地编辑。
 
@@ -70,7 +75,7 @@
 
 ### 在本机试用 SQLite
 
-从发布页下载匹配的服务端文件。以下示例在 Linux x86-64 上从下载目录运行，仅监听本机。
+从[发布页](https://github.com/Hector-xue/IvyeaNote/releases/tag/v0.11.40)下载匹配的服务端文件。Linux、macOS 和 Windows 均提供 amd64 和 arm64 版本。以下示例在 Linux x86-64 上从下载目录运行，仅监听本机。
 
 ```bash
 chmod +x ivnote-server-linux-amd64
@@ -143,7 +148,7 @@ npm run tauri dev
 
 欢迎通过 [Issues](https://github.com/Hector-xue/IvyeaNote/issues) 提交平台、版本、复现步骤及脱敏样本。贡献代码请附上相关测试，涉及同步的改动请说明多设备或离线时的行为。
 
-[Ivyea 产品目录](https://ivyea.com/) · [Ivyea Translate](https://translate.ivyea.com/) · [许可协议](LICENSE)
+[Ivyea Translate 桌面翻译](https://translate.ivyea.com/) · [IvyeaAgent 笔记工具](https://agent.ivyea.com/) · [Ivyea 全系列](https://ivyea.com/) · [MIT](LICENSE) © 2026 Ivyea
 
 <details>
 <summary>微信交流与支持作者</summary>
