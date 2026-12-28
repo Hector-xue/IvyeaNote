@@ -8,7 +8,7 @@
 
 [MIT 开源](LICENSE) · [v0.11.40](https://github.com/Hector-xue/IvyeaNote/releases/tag/v0.11.40) · Windows、macOS、Linux、Android 和 Web
 
-![一周的声音，记录沿河散步听见的声音、日期和下一次出门的待办](docs/demo/note-reading.webp)
+<picture><source media="(max-width: 540px)" srcset="docs/demo/note-phone.webp"><img src="docs/demo/note-reading.webp" alt="一周的声音，记录沿河散步听见的声音、日期和下一次出门的待办"></picture>
 
 [看 14 秒操作实录](https://note.ivyea.com/#preview)　v0.11.40 网页版，浏览器本地示例库。画面中的 9 篇笔记均为虚构内容。
 

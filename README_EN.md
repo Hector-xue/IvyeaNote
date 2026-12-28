@@ -8,7 +8,7 @@
 
 [MIT](LICENSE) · [v0.11.40](https://github.com/Hector-xue/IvyeaNote/releases/tag/v0.11.40) · Windows, macOS, Linux, Android and Web
 
-![A Week of Sounds, a field journal with dates, observations and a checklist for the next walk](docs/demo/note-reading.webp)
+<picture><source media="(max-width: 540px)" srcset="docs/demo/note-phone.webp"><img src="docs/demo/note-reading.webp" alt="A Week of Sounds, a field journal with dates, observations and a checklist for the next walk"></picture>
 
 [Watch the 14-second walkthrough](https://note.ivyea.com/?lang=en#preview)　Recorded in the v0.11.40 web app with nine fictional notes stored in the browser.
 
