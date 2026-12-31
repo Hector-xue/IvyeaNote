@@ -346,11 +346,22 @@ func (s *SQLiteStore) BeginTx(ctx context.Context) (Tx, error) {
 	return &SQLiteTx{store: s, tx: tx}, nil
 }
 
-func (s *SQLiteStore) Pull(ctx context.Context, vaultID, cursor int64, limit int) ([]Change, int64, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, vault_id, device_id, client_change_id, path, op, blob_hash, version, base_version, created_at
-		 FROM changes WHERE vault_id=? AND id>? ORDER BY id LIMIT ?`,
-		vaultID, cursor, limit)
+func (s *SQLiteStore) HasContent(ctx context.Context, vaultID int64, path, hash string) (bool, error) {
+	var found bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM changes
+        WHERE vault_id=? AND path=? AND blob_hash=? AND op='upsert')`, vaultID, path, hash).Scan(&found)
+	return found, err
+}
+
+func (s *SQLiteStore) Pull(ctx context.Context, vaultID, cursor int64, limit int, latest bool) ([]Change, int64, error) {
+	query := `SELECT id, vault_id, device_id, client_change_id, path, op, blob_hash, version, base_version, created_at
+         FROM changes c WHERE vault_id=? AND id>?`
+	if latest {
+		// 必须先选当前头再分页。跨页更新的新版本会以更大的 id 出现在后续请求中。
+		query += ` AND EXISTS (SELECT 1 FROM heads h WHERE h.vault_id=c.vault_id
+                  AND h.path=c.path AND h.version=c.version)`
+	}
+	rows, err := s.db.QueryContext(ctx, query+` ORDER BY id LIMIT ?`, vaultID, cursor, limit)
 	if err != nil {
 		return nil, cursor, err
 	}

@@ -12,6 +12,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { conflictCopy, merge3 } from './lib/merge';
 import type { FileIO } from './lib/sync';
 
 afterEach(() => {
@@ -611,6 +612,8 @@ describe('右键上下文菜单（E3）', () => {
    */
   it('点开库里的图片 → 在主区里看（侧栏还在），不是全屏蒙层', async () => {
     await renderApp({ 'a.md': '# A\n', 'Attachments/图.png': 'PNGDATA' });
+    expect(fileNode('Attachments/图.png')).toBeNull();
+    fireEvent.click(screen.getByLabelText('显示图片文件'));
     fireEvent.click(fileNode('Attachments/图.png')!);
 
     await waitFor(() => expect(document.querySelector('.img-pane')).toBeTruthy());
@@ -669,7 +672,7 @@ describe('侧栏搜索（E7）', () => {
     });
 
     fireEvent.click(ribbon('搜索'));
-    const input = await screen.findByPlaceholderText('搜索全部笔记…');
+    const input = await screen.findByPlaceholderText('搜索文件、文件夹和正文');
     fireEvent.change(input, { target: { value: '多智能体' } });
 
     await waitFor(() => {
@@ -692,7 +695,7 @@ describe('侧栏搜索（E7）', () => {
   it('命中行是可点的，并标出行号（E7 点击定位到行）', async () => {
     await renderApp({ 'AI/agent.md': '# Agent\n\n多智能体协作与编排\n' });
     fireEvent.click(ribbon('搜索'));
-    const input = await screen.findByPlaceholderText('搜索全部笔记…');
+    const input = await screen.findByPlaceholderText('搜索文件、文件夹和正文');
     fireEvent.change(input, { target: { value: '多智能体' } });
 
     const line = await waitFor(() => {
@@ -711,17 +714,17 @@ describe('侧栏搜索（E7）', () => {
   it('搜不到时给明确反馈，不是空白', async () => {
     await renderApp({ 'a.md': '# A\n' });
     fireEvent.click(ribbon('搜索'));
-    const input = await screen.findByPlaceholderText('搜索全部笔记…');
+    const input = await screen.findByPlaceholderText('搜索文件、文件夹和正文');
     fireEvent.change(input, { target: { value: '一定搜不到的词' } });
     await waitFor(() => {
-      expect(screen.getByText('没有匹配的笔记')).toBeTruthy();
+      expect(screen.getByText('没有匹配的文件、文件夹或正文')).toBeTruthy();
     });
   });
 
   it('切回文件页 → 文件树回来', async () => {
     await renderApp({ 'a.md': '# A\n' });
     fireEvent.click(ribbon('搜索'));
-    await screen.findByPlaceholderText('搜索全部笔记…');
+    await screen.findByPlaceholderText('搜索文件、文件夹和正文');
     fireEvent.click(ribbon('文件'));
     await waitFor(() => {
       expect(fileNode('a.md')).toBeTruthy();
@@ -919,6 +922,7 @@ describe('文件树显示全部文件（v0.11.1）', () => {
       if (!fileNode('手册.pdf')) throw new Error('还没渲染出来');
     });
     expect(fileNode('手册.pdf')!.querySelector('.ft-badge')?.textContent).toBe('PDF');
+    fireEvent.click(screen.getByLabelText('显示图片文件'));
     expect(fileNode('图.png')!.querySelector('.ft-badge')?.textContent).toBe('PNG');
     expect(fileNode('杂记.md')!.querySelector('.ft-badge')).toBeNull();
   });
@@ -1039,6 +1043,7 @@ describe('外部改动要能被看见（v0.11.7）', () => {
 describe('删除任何类型的文件（v0.11.7）', () => {
   it('图片能删进回收站（此前文本读写在这一步抛）', async () => {
     await renderApp({ 'a.md': '# A', '图.png': 'PNG-BYTES' });
+    fireEvent.click(screen.getByLabelText('显示图片文件'));
     fireEvent.click(fileNode('图.png')!.querySelector('button[title="删除"]')!);
     await waitFor(() => {
       if (!document.querySelector('.dlg-card')) throw new Error('确认框没出来');
@@ -1497,5 +1502,57 @@ describe('删除熔断（v0.11.25）', () => {
       if (memFiles.size < 12) throw new Error('还没拉回来：' + memFiles.size);
     });
     expect(memFiles.get('n7.md')).toBe('# 第 7 篇\n');
+  });
+});
+
+describe('冲突对照和文件搜索', () => {
+  const copy = '资料/清单.conflict-2026-01-01T12-10-30.md';
+  const original = '资料/清单.md';
+  const ours = '本地\n不动\n本地末\n原样\n';
+  const raw = conflictCopy(original, merge3('原文\n不动\n末\n原样\n', ours,
+    '云端\n不动\n云端末\n原样\n服务端补充\n'), '2026-01-01T12-10-30');
+  it('从文件列表直接打开旧副本，选段、改写、保存、保留原件历史和回收站副本', async () => {
+    await renderApp({ [original]: ours, [copy]: raw });
+    fireEvent.click(fileNode(copy)!);
+    fireEvent.click(await screen.findByText('服务端版本'));
+    fireEvent.click(screen.getByText('下一处'));
+    fireEvent.change(screen.getByLabelText('此处合并结果'), { target: { value: '修订末' } });
+    fireEvent.click(screen.getByText('预览全文'));
+    const expected = '云端\n不动\n修订末\n原样\n服务端补充\n';
+    expect(document.querySelector('.review-preview')?.textContent).toBe(expected);
+    fireEvent.click(screen.getByText('保存到原笔记'));
+    await waitFor(() => expect(memFiles.has(copy)).toBe(false));
+    expect(memFiles.get(original)).toBe(expected);
+    expect([...memFiles].some(([p, v]) => p.startsWith('.trash/') && v === raw)).toBe(true);
+    expect([...memFiles].some(([p, v]) => p.startsWith('.ivyea/') && v === ours)).toBe(true);
+    await waitFor(() => expect(openedNotePath()).toBe(original));
+  });
+  it('保存时原文又变了，阻止覆盖并保留操作现场', async () => {
+    await renderApp({ [original]: ours, [copy]: raw });
+    fireEvent.click(fileNode(copy)!);
+    await screen.findByText('服务端版本');
+    memFiles.set(original, '后来又编辑了');
+    fireEvent.click(screen.getByText('保存到原笔记'));
+    expect((await screen.findByRole('alert')).textContent).toContain('已更新');
+    expect(memFiles.get(copy)).toBe(raw);
+    expect(memFiles.get(original)).toBe('后来又编辑了');
+  });
+  it('从常驻搜索入口找到折叠的目录、空文件夹和默认隐藏的图片', async () => {
+    await renderApp({ '项目/交接/清单.md': '正文', '项目/插图.png': 'bytes', '空目录/.keep': '' });
+    fireEvent.click(document.querySelector('[data-tree-dir="项目"]')!);
+    const search = async (value: string) => {
+      fireEvent.click(document.querySelector('.tree-search')!);
+      fireEvent.change(await screen.findByRole('searchbox'), { target: { value } });
+      return await waitFor(() => {
+        const hit = document.querySelector('.sp-hit-head');
+        if (!hit) throw new Error('尚未命中');
+        return hit;
+      });
+    };
+    fireEvent.click(await search('交接'));
+    await waitFor(() => expect(fileNode('项目/交接/清单.md')).toBeTruthy());
+    fireEvent.click(await search('空目录'));
+    fireEvent.click(await search('插图'));
+    await waitFor(() => expect(document.querySelector('.img-pane')).toBeTruthy());
   });
 });

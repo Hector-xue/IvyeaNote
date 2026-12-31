@@ -365,6 +365,17 @@ suite('端到端：真服务端 + 真目录', () => {
     const stream = (await clientN.pullPage(v2.id, 0)).changes;
     expect(stream.filter((c) => c.device_id === 'device-N' && c.op === 'upsert')).toEqual([]);
 
+    // 旧接口保留全部五次修改，最新清单按文件分页，两个删除标记不能消失。
+    expect(stream).toHaveLength(5);
+    const firstPage = await clientN.pullPage(v2.id, 0, 2, true);
+    expect(firstPage.latest).toBe(true);
+    const nextPage = await clientN.pullPage(v2.id, firstPage.next_cursor, 2, true);
+    const latest = [...firstPage.changes, ...nextPage.changes];
+    expect(latest.map((c) => c.op)).toEqual(['upsert', 'delete', 'delete']);
+    expect(nextPage.next_cursor).toBe(stream.at(-1)?.seq);
+    expect(await clientN.hasContent(v2.id, 'Ivyea/CNC.md.txt', stream[0].blob_hash!)).toBe(true);
+    expect(await clientN.hasContent(v2.id, 'Ivyea/other.txt', stream[0].blob_hash!)).toBe(false);
+
     // 登录宽限：同一个 refresh token 刷两次都成功（第二次模拟"新 token 没存下来"）
     const refreshWith = (rt: string) =>
       fetch(`${base}/api/v1/auth/refresh`, {

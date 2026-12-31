@@ -118,7 +118,7 @@ export function BottomBar(props: Props) {
       )}
       <nav className="m-bottom" aria-label="导航">
         <button className="m-nav-btn" onClick={props.onSearch} aria-label="搜索">
-          <RibbonIcon name="search" size={21} />
+          <RibbonIcon name="search" size={19} /><span>搜索</span>
         </button>
         <button className="m-nav-btn" onClick={props.onCreate} aria-label="新建笔记">
           <RibbonIcon name="plus" size={21} />

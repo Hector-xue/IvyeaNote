@@ -25,7 +25,6 @@ import { spawn } from 'node:child_process';
 const DIST = path.resolve(process.argv[2] ?? 'dist');
 const OUT = path.resolve(process.argv[3] ?? '/tmp/ivnote-shots');
 fs.mkdirSync(OUT, { recursive: true });
-const PORT = 5199;
 
 const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
@@ -43,7 +42,8 @@ const server = http.createServer((req, res) => {
   res.writeHead(200, { 'content-type': MIME[path.extname(f)] ?? 'application/octet-stream' });
   fs.createReadStream(f).pipe(res);
 });
-await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const PORT = server.address().port;
 
 /*
  * 调试端口**必须每次随机**，而且退出时要把浏览器和 profile 都收干净。
@@ -469,6 +469,9 @@ await shot('paste.png');
     await new Promise((r) => setTimeout(r, 1800));
     return [...document.querySelectorAll('.ft-file-name')].map((x) => x.getAttribute('title')).filter(Boolean);
   })()`);
+  check('默认不在树里逐张显示图片', await evaluate(`![...document.querySelectorAll('.ft-file-name')].some(x => x.title.includes('bigshot'))`));
+  await evaluate(`document.querySelector('[aria-label="显示图片文件"]')?.click()`);
+  await new Promise(r => setTimeout(r, 300));
   const clicked = await evaluate(`(async () => {
     const el = [...document.querySelectorAll('.ft-file-name')].find((x) => (x.getAttribute('title') || '').includes('bigshot'));
     const row = el && el.closest('.ft-file');
@@ -3140,6 +3143,8 @@ await new Promise((r) => setTimeout(r, 2600));
     const b = [...document.querySelectorAll('button')].find(x => (x.getAttribute('aria-label') ?? '').includes('文件列表'));
     b?.click(); return !!b })()`);
   await new Promise((r) => setTimeout(r, 700));
+  await evaluate(`document.querySelector('[aria-label="显示图片文件"]')?.click()`);
+  await new Promise(r => setTimeout(r, 300));
   const tappedImg = await evaluate(`(() => {
     const el = [...document.querySelectorAll('.m-tree-name')].find(x => x.textContent.includes('单图'));
     if (!el) return { found: false };

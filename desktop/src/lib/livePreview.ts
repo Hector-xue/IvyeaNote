@@ -600,10 +600,10 @@ export function findImages(
   lineText: string
 ): { from: number; to: number; src: string; alt: string; alone: boolean }[] {
   const out: { from: number; to: number; src: string; alt: string; alone: boolean }[] = [];
-  const re = /!\[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]|!\[([^\]\n]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+  const re = /!\[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]|!\[([^\]\n]*)\]\((<[^>\n]+>|(?:[^()\s]|\([^()\n]*\))+)(?:\s+"[^"]*")?\)/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(lineText))) {
-    const src = m[1] ?? m[3];
+    const src = m[1]?.trim().replaceAll('#', '%23').replaceAll('?', '%3F') ?? m[3].replace(/^<|>$/g, '');
     if (!src) continue;
     const alt = m[1] ? m[1] : (m[2] ?? '');
     out.push({
@@ -628,7 +628,7 @@ class ImageWidget extends WidgetType {
     super();
   }
   override eq(other: ImageWidget) {
-    return other.url === this.url && other.alt === this.alt && other.alone === this.alone;
+    return other.url === this.url && other.src === this.src && other.alt === this.alt && other.alone === this.alone;
   }
   override toDOM() {
     if (this.url === null) {

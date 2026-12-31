@@ -11,7 +11,8 @@
  *    vaultPath 走，换库即清并回收 blob URL（原来这些 URL 一直到关窗口都不释放）。
  */
 import { baseNameOf, openWithSystem } from '../lib/openExternal';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { imageLookup, isImagePath } from '../lib/images';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FileIO } from '../lib/sync';
 import { attachmentDir, joinPath, type AttachMode } from '../lib/attachPath';
 
@@ -53,6 +54,8 @@ export interface AttachmentsDeps {
   /** 当前库的本地路径；null / undefined 表示没有库，所有动作直接返回 */
   vaultPath: string | null;
   io: FileIO;
+  allFiles?: string[];
+  metaOf?(path: string): { mtime: number; size: number } | undefined;
   refreshFiles(): Promise<void>;
   doSync(): void;
   toast(msg: string, kind: 'ok' | 'error'): void;
@@ -95,11 +98,17 @@ export interface Attachments {
 }
 
 export function useAttachments(deps: AttachmentsDeps): Attachments {
-  const { vaultPath, io, refreshFiles, doSync, toast, onShowPdf, errText, attachMode } = deps;
+  const { vaultPath, io, refreshFiles, doSync, toast, onShowPdf, errText, attachMode, allFiles, metaOf } = deps;
   const [pdfView, setPdfView] = useState<string | null>(null);
   const [pdfPath, setPdfPath] = useState<string | null>(null);
   const pdfUrlRef = useRef<string | null>(null);
-  const imgCache = useRef<Map<string, string>>(new Map());
+  // 文件列表每次同步都会刷新，仅在图片清单实际改变时让编辑器重试。
+  const imageKey = useMemo(() => JSON.stringify((allFiles ?? []).filter(isImagePath).sort().map(path => {
+    const m = metaOf?.(path);
+    return [path, m?.mtime, m?.size];
+  })), [allFiles, metaOf]);
+  const lookup = useMemo(() => imageLookup(JSON.parse(imageKey)), [imageKey]);
+  const imgCache = useRef(new Map<string, { url: string; stamp?: string }>());
 
   const root = vaultPath ?? '';
   const hasVault = vaultPath !== null;
@@ -109,10 +118,10 @@ export function useAttachments(deps: AttachmentsDeps): Attachments {
   useEffect(() => {
     const cache = imgCache.current;
     return () => {
-      for (const url of cache.values()) URL.revokeObjectURL(url);
-      cache.clear();
+      for (const { url } of cache.values()) URL.revokeObjectURL(url);
+      imgCache.current = new Map();
     };
-  }, [vaultPath]);
+  }, [vaultPath, io]);
 
   const exists = useCallback(
     (rel: string) => io.exists(root, rel).catch(() => false),
@@ -169,16 +178,22 @@ export function useAttachments(deps: AttachmentsDeps): Attachments {
   const resolveImage = useCallback(
     async (rel: string): Promise<string | null> => {
       if (!hasVault) return null;
-      const cached = imgCache.current.get(rel);
-      if (cached) return cached;
-      const bytes = await io.readBinary(root, rel);
+      const { path, stamp } = lookup(rel);
+      const cache = imgCache.current;
+      const cached = cache.get(path);
+      if (cached && cached.stamp === stamp) return cached.url;
+      const bytes = await io.readBinary(root, path);
+      if (cache !== imgCache.current) return null;
+      const existing = cache.get(path);
+      if (existing && existing.stamp === stamp) return existing.url;
+      if (existing) URL.revokeObjectURL(existing.url);
       const url = URL.createObjectURL(
-        new Blob([bytes as unknown as BlobPart], { type: imageMime(rel) })
+        new Blob([bytes as unknown as BlobPart], { type: imageMime(path) })
       );
-      imgCache.current.set(rel, url);
+      cache.set(path, { url, stamp });
       return url;
     },
-    [hasVault, io, root]
+    [hasVault, io, root, lookup]
   );
 
   /**

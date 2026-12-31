@@ -53,6 +53,15 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid_path", "path 无效")
 		return
 	}
+	if hash := q.Get("match"); hash != "" {
+		found, err := s.st.HasContent(r.Context(), vaultID, path, hash)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "db_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"matched": found})
+		return
+	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	if limit <= 0 || limit > maxHistoryLimit {
 		limit = 50

@@ -479,12 +479,17 @@ func (s *Server) handlePull(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 || limit > 1000 {
 		limit = 500
 	}
-	changes, next, err := ivsync.Pull(r.Context(), s.st, vaultID, cursor, limit)
+	latest := q.Get("latest") == "1"
+	changes, next, err := ivsync.Pull(r.Context(), s.st, vaultID, cursor, limit, latest)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "db_error", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"changes": changes, "next_cursor": next})
+	response := map[string]any{"changes": changes, "next_cursor": next}
+	if latest {
+		response["latest"] = true
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 // ---------- Blob ----------

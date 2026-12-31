@@ -235,15 +235,10 @@ async function moveToTrash(io: FileIO, vaultPath: string, path: string, content:
 }
 
 /** 冲突副本路径：保留原扩展名（`a.pdf` → `a.conflict-<ts>.pdf`） */
-function conflictPathFor(path: string, ts: string, forceMd: boolean): string {
+function conflictPathFor(path: string, ts: string): string {
   const dot = path.lastIndexOf('.');
-  const slash = path.lastIndexOf('/');
-  if (forceMd) {
-    return dot > slash && dot > 0 ? `${path.slice(0, dot)}.conflict-${ts}.md` : `${path}.conflict-${ts}.md`;
-  }
-  return dot > slash && dot > 0
-    ? `${path.slice(0, dot)}.conflict-${ts}${path.slice(dot)}`
-    : `${path}.conflict-${ts}`;
+  const i = dot > path.lastIndexOf('/') + 1 ? dot : path.length;
+  return path.slice(0, i) + '.conflict-' + ts + path.slice(i);
 }
 
 /** 完整同步：先推送本地增量，再拉取远端变更（推送出错时不继续拉取）。 */
@@ -267,7 +262,7 @@ export async function syncVault(
   if (vaultPath && meta.id >= 0 && (movedSince(meta, vaultPath) || meta.cursor === 0)) {
     // 真正的重置发生在 pullOnly 里（它据此进入"只对账最终状态"的回放模式）
     const b = await pullOnly(client, meta, io, deviceId, vaultPath);
-    if (b.unlinked || b.authExpired || b.errors.some((e) => e.startsWith('拉取失败：'))) return b;
+    if (b.unlinked || b.authExpired || b.offline || b.errors.some((e) => e.startsWith('拉取失败：'))) return b;
     const a = await pushOnly(client, meta, io, deviceId, vaultPath, opts);
     return mergeReports(b, a);
   }
@@ -481,12 +476,36 @@ export async function pushOnly(
   return report;
 }
 
+/**
+ * 新服务端按路径过滤当前版本，旧服务端忽略 latest 时在本地跨页收拢。
+ * 取完清单才下载正文，避免中间版本触发冲突、删除或回推。
+ */
+async function latestChanges(client: SyncClient, id: number, start: number) {
+  const latest = new Map<string, ServerChange>();
+  let history: PathHashes | undefined = start === 0 ? new Map() : undefined;
+  let cursor = start;
+  for (;;) {
+    const page = await client.pullPage(id, cursor, 500, true);
+    if (page.latest) history = undefined; // 精简清单没有完整的历史哈希，仅遇到未知删除时按路径核实
+    if (!page.changes.length) break;
+    if (!(page.next_cursor > cursor)) throw new Error('服务端同步游标未前进');
+    for (const ch of page.changes) {
+      if (history) recordHash(history, ch);
+      latest.set(ch.path, ch);
+    }
+    cursor = page.next_cursor;
+    if (page.latest && page.changes.length < 500) break;
+  }
+  // 同一路径最后一次出现的顺序才是安全续传顺序。
+  return { changes: [...latest.values()].sort((a, b) => a.seq - b.seq), history, cursor };
+}
+
 /** 只拉取：从服务端游标位置拉取远端变更并应用到本地（不上传本地修改）。 */
 export async function pullOnly(
   client: SyncClient,
   meta: VaultMeta,
   io: FileIO,
-  deviceId: string,
+  _deviceId: string,
   vaultPath: string,
   _opts: SyncOptions = {}
 ): Promise<SyncReport> {
@@ -498,114 +517,33 @@ export async function pullOnly(
   if (notLinkedYet(meta, report)) return report;
   relocateIfMoved(meta, vaultPath, report);
 
-  /*
-   * v0.11.25 换位置后的全量回放**只对账最终状态**：把整条流先收成"每个路径最后一条"，
-   * 再逐条应用。逐条回放历史会把中间版本一个个砸到新位置的文件上——一篇后来被删掉的
-   * 笔记，回放到它的 v1 时会先和本地同名文件生成一份冲突副本，再回放到 delete。
-   * 人看到的是一堆莫名其妙的 `.conflict-` 文件。对账只需要"云端现在是什么"。
-   * 这种模式下游标也等应用完再落：中途崩了下次从头再来，不会留一半。
-   */
-  /*
-   * v0.11.40：**从游标 0 拉（新设备 / 上一轮回放没走完）也只对账最终状态。**
-   *
-   * 原来只有换位置才回放，新设备照旧逐条重放整段历史。2026-10-16 新手机首次同步：
-   * 云端历史里有 9 月 SAF 事故留下的 183 个 `xxx.md.txt`，先建（3984~6628）后删
-   * （4106~6696）。第 1 页放完时其中 138 个处在"建了还没删"，第 2 页刚开头同步就
-   * 断了——这批早被删掉的副本于是全落在了新手机上。最终状态里它们是 delete，
-   * 根本不该落盘。
-   *
-   * `history` 顺手记下每条路径在云端出现过的全部内容哈希（见 cloudHadContent）。
-   */
-  const replay = report.relocated || meta.cursor === 0 ? new Map<string, ServerChange>() : null;
-  const history: PathHashes | undefined = replay ? new Map() : undefined;
-  /*
-   * v0.11.38：一条变更没应用成功，**游标不许越过它**。
-   *
-   * 原来 `apply` 失败只记一行错误，游标照样推到页尾。2026-09-30 新手机首次同步，
-   * 中途锁屏 38 秒，那段时间的 blob 请求一个都没发出去，约 200 条变更（「日常代办」
-   * 整个历史都在里面）就这样"失败"着被走过去了——游标不会回头，这些文件从此再也
-   * 拉不到，报告里那几行错误也在下一轮被冲掉。
-   *
-   * - 链路断了（断网 / 登录过期 / 服务端 5xx）：后面的每一条都会一样失败，立刻停下，
-   *   游标停在最后一条成功的位置，下一轮从这里接着拉；
-   * - 只是这一个文件出错（写不进去 / 内容坏了）：别让它挡住其它文件，继续往下走，
-   *   但记一笔 `reconcileDue`，稍后全量对账时再补它。
-   */
-  let halted = false;
-  const apply = async (ch: ServerChange): Promise<boolean> => {
+  const replay = meta.cursor === 0;
+  let batch;
+  try {
+    batch = await latestChanges(client, meta.id, meta.cursor);
+  } catch (e) {
+    markUnlinked(e, report);
+    markAuthExpired(e, report);
+    markOffline(e, report);
+    report.errors.push(`拉取失败：${msg(e)}`);
+    return report;
+  }
+  for (const ch of batch.changes) {
     try {
-      await applyRemote(client, meta, io, vaultPath, ch, report, history);
-      return true;
+      // 也检查本设备上传的版本，账本丢失时不能无条件跳过。
+      await applyRemote(client, meta, io, vaultPath, ch, report, batch.history);
     } catch (e) {
       markAuthExpired(e, report);
       markOffline(e, report);
       report.errors.push(`应用 ${ch.path} 失败：${msg(e)}`);
-      if (isLinkFailure(e)) {
-        halted = true;
-        return false;
-      }
+      if (isLinkFailure(e)) return report;
       meta.reconcileDue = true;
-      return true;
     }
-  };
-
-  // ---------- 游标拉取 ----------
-  let cursor = meta.cursor;
-  let fetchFailed = false;
-  pages: for (let round = 0; round < 100; round++) {
-    let page;
-    try {
-      page = await client.pullPage(meta.id, cursor);
-    } catch (e) {
-      markUnlinked(e, report);
-      markAuthExpired(e, report);
-      markOffline(e, report);
-      report.errors.push(`拉取失败：${msg(e)}`);
-      fetchFailed = true;
-      break;
-    }
-    for (const ch of page.changes) {
-      if (history) recordHash(history, ch);
-      /*
-       * v0.11.33：自己这台设备推上去的变更，**只有账本已经记下了才能跳过**。
-       *
-       * 原来是无条件 `continue`（"自己的写已在本地"）。可账本会被清零：换库位置
-       * 的全量回放（relocateIfMoved）、v0.11.28 之前游标/版本被克隆丢掉、推送成功
-       * 但落盘前应用被杀。清零之后回放，别人推的版本能重建，自己推的却被跳过——
-       * 一篇手机上推到 v7 的笔记，回放完账本停在桌面端的 v3，从此每轮推送都是
-       * conflict、拉取又没有新东西，永远"待推送（已修改）"。2026-09-14 手机上的
-       * IvyeaNote.md 就卡在这里三天。
-       *
-       * 账本已经知道 ≥ 这个版本 → 才是"已在本地"；否则和别人的变更一视同仁去应用
-       * （本地内容和服务端一样时 applyRemote 只记账不落盘）。
-       */
-      if (ch.device_id === deviceId && (meta.versions[ch.path] ?? -1) >= ch.version) {
-        if (!replay) meta.cursor = ch.seq;
-        continue;
-      }
-      if (replay) {
-        replay.set(ch.path, ch);
-        continue;
-      }
-      if (!(await apply(ch))) break pages;
-      meta.cursor = ch.seq; // 逐条落：崩溃 / 断网都只会从没应用的那条重来
-    }
-    const next = page.next_cursor;
-    if (!replay) meta.cursor = next;
-    if (next === cursor) break;
-    cursor = next;
+    // 首次对账中断时游标保持 0。增量同步可以从已处理的条目继续。
+    if (!replay) meta.cursor = ch.seq;
   }
-  if (replay && !fetchFailed) {
-    for (const ch of replay.values()) {
-      if (!(await apply(ch))) break;
-    }
-    // 回放中途断网：游标留在 0，下一轮整套重来（已应用的会被账本跳过，不重复下载）
-    if (!halted) {
-      meta.cursor = cursor;
-      // 回放本身就是一次全量对账，不必紧接着再扫一遍
-      if (!meta.reconcileDue) meta.reconciledAt = Date.now();
-    }
-  }
+  meta.cursor = batch.cursor;
+  if (replay && !meta.reconcileDue) meta.reconciledAt = Date.now();
 
   /*
    * v0.11.38：**全量对账**——游标以外的第二道保险。
@@ -617,7 +555,7 @@ export async function pullOnly(
    * 只在三种时候做：老账本第一次（没有 reconciledAt——把 v0.11.37 及以前漏掉的补回来）、
    * 上一轮有文件没应用成功、以及距上次超过一周。平时一轮同步不多发一个请求。
    */
-  if (!fetchFailed && !halted && !replay && reconcileWanted(meta)) {
+  if (!replay && reconcileWanted(meta)) {
     await reconcile(client, meta, io, vaultPath, report);
   }
 
@@ -651,31 +589,20 @@ export async function reconcile(
   vaultPath: string,
   report: SyncReport
 ): Promise<void> {
-  const latest = new Map<string, ServerChange>();
-  const history: PathHashes = new Map();
-  let cursor = 0;
-  for (let round = 0; round < 1000; round++) {
-    let page;
-    try {
-      page = await client.pullPage(meta.id, cursor);
-    } catch (e) {
-      markAuthExpired(e, report);
-      markOffline(e, report);
-      report.errors.push(`对账失败：${msg(e)}`);
-      return; // 没对完不记 reconciledAt，下一轮再来
-    }
-    for (const ch of page.changes) {
-      latest.set(ch.path, ch);
-      recordHash(history, ch);
-    }
-    if (page.next_cursor === cursor || page.changes.length === 0) break;
-    cursor = page.next_cursor;
+  let batch;
+  try {
+    batch = await latestChanges(client, meta.id, 0);
+  } catch (e) {
+    markAuthExpired(e, report);
+    markOffline(e, report);
+    report.errors.push(`对账失败：${msg(e)}`);
+    return;
   }
   let failed = false;
-  for (const ch of latest.values()) {
+  for (const ch of batch.changes) {
     if ((meta.versions[ch.path] ?? -1) >= ch.version) continue;
     try {
-      await applyRemote(client, meta, io, vaultPath, ch, report, history);
+      await applyRemote(client, meta, io, vaultPath, ch, report, batch.history);
     } catch (e) {
       markAuthExpired(e, report);
       markOffline(e, report);
@@ -886,7 +813,8 @@ async function applyRemote(
     }
     await io.write(vaultPath, ch.path, r.merged);
     meta.versions[ch.path] = ch.version;
-    meta.bases[ch.path] = r.merged;
+    // 回推确认之前，已同步的基线仍然是远端正文。断网后要能再次提交合并结果。
+    meta.bases[ch.path] = serverText;
     delete meta.tombstones?.[ch.path];
     report.pulled++;
     report.merged++;
@@ -895,8 +823,8 @@ async function applyRemote(
   } else {
     // 自动合并失败 → 写冲突副本，本地保留原样，base 前移到服务端版本；
     // 本地与 base 的差异会在下次推送时作为修改提交（最终一致，人工裁决副本）。
-    const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    const copyPath = conflictPathFor(ch.path, ts, true);
+    const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23);
+    const copyPath = conflictPathFor(ch.path, ts);
     await io.write(vaultPath, copyPath, conflictCopy(ch.path, r, ts));
     meta.versions[ch.path] = ch.version;
     meta.bases[ch.path] = serverText;
@@ -999,12 +927,10 @@ async function applyRemoteAsset(
   /*
    * 两端都改了：服务端版本进原路径，本地那份留成冲突副本（保留扩展名，双击还能打开）。
    *
-   * 附件的冲突副本**故意不进冲突面板**（`syncStatus.isConflictCopy` 只认 `.md`）：
-   * 那个面板的「采用副本」是按文本读写的，拿它去处理一份 PDF 只会写出一个坏文件。
-   * 附件的冲突留给人在文件管理器里比对，同步报告里会列出副本路径。
+   * 附件由冲突面板按字节处理，不能交给正文合并器。
    */
-  const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const copyPath = conflictPathFor(ch.path, ts, false);
+  const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23);
+  const copyPath = conflictPathFor(ch.path, ts);
   await io.writeBinary(vaultPath, copyPath, local);
   await io.writeBinary(vaultPath, ch.path, serverBytes);
   meta.versions[ch.path] = ch.version;
@@ -1097,6 +1023,7 @@ async function cloudHadContent(
 ): Promise<boolean> {
   if (history) return history.get(path)?.has(hash) ?? false;
   try {
+    if (client.hasContent) return await client.hasContent(meta.id, path, hash);
     const { versions } = await client.history(meta.id, path, 200);
     return versions.some((v) => v.blob_hash === hash);
   } catch (e) {

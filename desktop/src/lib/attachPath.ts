@@ -73,5 +73,5 @@ export function noteRelative(fromNote: string | null, target: string): string {
  * 而读取侧本来就 `decodeURIComponent`。
  */
 export function encodeHref(rel: string): string {
-  return rel.replace(/[ ()<>]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
+  return rel.replace(/[ %?#()<>]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
 }

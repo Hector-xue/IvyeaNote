@@ -62,8 +62,8 @@
   {"seq":6,"path":"b.md","op":"delete","version":4,"device_id":"dB"}
 ],"next_cursor":6}
 ```
-- 客户端循环拉取直到 next_cursor 不再前进；每条 change 应用到本地后更新该 path 的本地 version。
-- **应用规则**：跳过自己 device_id 的记录（自己的写已在本地）；upsert 且本地无此内容则下载 blob 写盘；delete 则删除本地文件。
+- 不指定 `latest` 时保留完整变更流。传 `latest=1` 时，支持的服务端在分页前仅保留该库各路径的当前版本，包含删除记录，按 `seq` 升序返回，并附加 `"latest":true`。`next_cursor` 是本页最后一条的真实序号，空页返回原游标。
+- 旧服务端忽略这一参数。客户端跨页保留各路径最后一条，再按序应用。仅当本地已记录相同或更高版本时才跳过，包括本设备提交的改动。链路中断时不越过未处理的记录。
 
 ### 3.3b 文件历史（v0.11.24，只读）
 changes 只追加、blob 不删（§5）意味着每一版都在；这两条只是把它们列出来。**恢复不需要新接口**：客户端把旧版 blob 写回本地，下一轮 push 就是普通 upsert（base_version = 当前版本）。
@@ -71,6 +71,7 @@ changes 只追加、blob 不删（§5）意味着每一版都在；这两条只�
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | /sync/history?vault_id=1&path=a.md&limit=50 | 该路径历史版本，新的在前：`{versions:[{version,op,blob_hash?,size,device_id,created_at}]}` |
+| GET | /sync/history?vault_id=1&path=a.md&match=HASH | 返回 `{matched: boolean}`，核实本地残留内容是否出现过，查询范围包括早于最近 200 版的历史 |
 | GET | /sync/deleted?vault_id=1 | 当前已删除的路径（最近删的在前），`blob_hash` 指向删除前最后一版：`{files:[{path,version,blob_hash,size,deleted_at}]}` |
 
 ### 3.4 Blob

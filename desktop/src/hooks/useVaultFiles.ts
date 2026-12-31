@@ -85,7 +85,7 @@ export function useVaultFiles(io: FileIO, vaultPath: string | null): VaultFiles 
       const visible = metas
         .map((m) => m.path)
         .filter((p) => !HIDDEN_PREFIXES.some((h) => p.startsWith(h)));
-      setRawMd(visible.filter((p) => /\.md$/i.test(p)));
+      setRawMd(visible.filter((p) => /\.(md|markdown)$/i.test(p)));
       setRawPdf(visible.filter((p) => /\.pdf$/i.test(p)));
       // `.keep` 是空文件夹的占位，它本身不该出现在树里（目录由 emptyDirs 单独给）
       setRawAll(visible.filter((p) => !p.endsWith(KEEP)));

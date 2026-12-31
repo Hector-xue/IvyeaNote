@@ -311,6 +311,8 @@ export function FileTree(props: Props) {
         >
           <div
             className={cls}
+            data-tree-dir={node.path}
+            tabIndex={-1}
             draggable={canDrag}
             onDragStart={(e) => startDrag(e, node.path, true)}
             onDragEnd={endDrag}

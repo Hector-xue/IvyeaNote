@@ -11,7 +11,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
-import { MarkdownEditor, contextMenuFromTouch, type SelectionTools } from './MarkdownEditor';
+import { imageLookup } from '../lib/images';
+import { renderMarkdown, resolveImagesIn, MarkdownEditor, contextMenuFromTouch, type SelectionTools } from './MarkdownEditor';
 
 if (!window.matchMedia) {
   window.matchMedia = (() => ({
@@ -265,5 +266,43 @@ describe('MarkdownEditor 手机端选区工具桥', () => {
     fireEvent.click(item('加粗')!);
     await waitFor(() => expect(view().state.doc.toString()).toBe('**hello** world'));
     expect(document.querySelector('.m-sheet2')).toBeNull();
+  });
+});
+
+describe('手机文档插图', () => {
+  it('图片晚于正文到达时不需要重开笔记', async () => {
+    const editor = (url: string | null) =>
+      <MarkdownEditor mobile currentPath="日记/a.md" doc={'正文\n\n![[图.png]]'}
+        theme="light" mode="edit" onEdit={() => undefined} resolveImage={async () => url} />;
+    const view = render(editor(null));
+    await waitFor(() => expect(view.container.querySelector('.cm-live-img-missing')).toBeTruthy());
+    view.rerender(editor('blob:arrived'));
+    await waitFor(() => expect(view.container.querySelector('.cm-live-img')?.getAttribute('src')).toBe('blob:arrived'));
+  });
+
+  it('Obsidian 嵌入支持短文件名、尺寸和空格，代码块与普通双链不变', async () => {
+    const host = document.createElement('div');
+    host.innerHTML = renderMarkdown('![[图 1.png|300]]\n\n![](../附件/图%202.png)\n\n[[普通笔记]]\n\n`![[代码.png]]`');
+    const urls: string[] = [];
+    const lookup = imageLookup([['附件/图 1.png', 1, 100], ['附件/图 2.png', 2, 200]]);
+    await resolveImagesIn(host, '日记/笔记.md', async p => {
+      const { path, stamp } = lookup(p);
+      if (!stamp) return null;
+      urls.push(path);
+      return 'blob:test';
+    });
+    expect(urls).toEqual(['附件/图 1.png', '附件/图 2.png']);
+    expect(host.querySelectorAll('img')).toHaveLength(2);
+    expect(host.querySelector('img')?.getAttribute('width')).toBe('300');
+    expect(host.textContent).toContain('[[普通笔记]]');
+    expect(host.querySelector('code')?.textContent).toBe('![[代码.png]]');
+  });
+
+  it('同名图片只按确定的路径展示，库根优先于跨目录短名', () => {
+    const lookup = imageLookup([['A/图.png', 1, 1], ['B/图.png', 2, 1]]);
+    expect(lookup('图.png').stamp).toBeUndefined();
+    expect(lookup('A/图.png').path).toBe('A/图.png');
+    const root = imageLookup([['图.png', 1, 1], ['A/图.png', 2, 1]]);
+    expect(root('图.png').path).toBe('图.png');
   });
 });
