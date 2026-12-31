@@ -6,7 +6,7 @@
 
 **本地优先的 Markdown 笔记。** 在电脑文件夹里写日记、整理研究资料，用双向链接和知识图谱找回上下文。需要时再接入 AI，或在自己的设备之间同步。
 
-[MIT 开源](LICENSE) · [v0.11.40](https://github.com/Hector-xue/IvyeaNote/releases/tag/v0.11.40) · Windows、macOS、Linux、Android 和 Web
+[MIT 开源](LICENSE) · [v0.11.41](https://github.com/Hector-xue/IvyeaNote/releases/tag/v0.11.41) · Windows、macOS、Linux、Android 和 Web
 
 <picture><source media="(max-width: 540px)" srcset="docs/demo/note-phone.webp"><img src="docs/demo/note-reading.webp" alt="一周的声音，记录沿河散步听见的声音、日期和下一次出门的待办"></picture>
 
@@ -18,7 +18,7 @@
 - macOS　[Apple Silicon](https://note.ivyea.com/download/IvyeaNote-mac-arm64.dmg) · [Intel](https://note.ivyea.com/download/IvyeaNote-mac-x64.dmg)
 - Linux amd64　[Debian / Ubuntu](https://note.ivyea.com/download/IvyeaNote-linux-amd64.deb) · [AppImage](https://note.ivyea.com/download/IvyeaNote-linux-amd64.AppImage)
 
-桌面版可在应用内检查更新，Android 可从[发行页](https://github.com/Hector-xue/IvyeaNote/releases/latest)获取新版。v0.11.40 的新设备首次同步按云端最终状态对账。登录续期修复需要一并更新服务端。[更新记录](CHANGELOG.md)
+桌面版可在应用内检查更新，Android 可从[发行页](https://github.com/Hector-xue/IvyeaNote/releases/latest)获取新版。v0.11.41 可逐处核对冲突并保存到原笔记。更新服务端后，长期离线的设备还能按文件获取精简的变更清单。[更新记录](CHANGELOG.md)
 
 ## 写下第一篇
 
@@ -75,7 +75,7 @@
 
 ### 在本机试用 SQLite
 
-从[发布页](https://github.com/Hector-xue/IvyeaNote/releases/tag/v0.11.40)下载匹配的服务端文件。Linux、macOS 和 Windows 均提供 amd64 和 arm64 版本。以下示例在 Linux x86-64 上从下载目录运行，仅监听本机。
+从[发布页](https://github.com/Hector-xue/IvyeaNote/releases/tag/v0.11.41)下载匹配的服务端文件。Linux、macOS 和 Windows 均提供 amd64 和 arm64 版本。以下示例在 Linux x86-64 上从下载目录运行，仅监听本机。
 
 ```bash
 chmod +x ivnote-server-linux-amd64
@@ -84,14 +84,14 @@ IVNOTE_LISTEN=127.0.0.1:8080 IVNOTE_DATA_DIR=./note-data ./ivnote-server-linux-a
 
 首次启动生成密钥和初始管理员密码，请妥善保管终端显示的凭据。打开本机状态页 `http://127.0.0.1:8080/` 或检查 `/healthz`。同机桌面客户端可使用 `http://127.0.0.1:8080` 连接。默认关闭公开注册。
 
-> v0.11.40 单文件包提供同步服务。[二进制构建](.github/workflows/release.yml)直接编译 Go 程序，`/app/` 仅含[占位页面](server/internal/api/webui/index.html)。要使用完整网页编辑器，请按下节构建含前端的镜像。
+> v0.11.41 单文件包提供同步服务。[二进制构建](.github/workflows/release.yml)直接编译 Go 程序，`/app/` 仅含[占位页面](server/internal/api/webui/index.html)。要使用完整网页编辑器，请按下节构建含前端的镜像。
 
 ### 自托管网页版和 PostgreSQL
 
 准备 Git、Docker 和 Compose v2。使用完整源码，镜像构建要同时读取 `desktop/` 和 `server/`。
 
 ```bash
-git clone --branch v0.11.40 --depth 1 https://github.com/Hector-xue/IvyeaNote.git
+git clone --branch v0.11.41 --depth 1 https://github.com/Hector-xue/IvyeaNote.git
 cd IvyeaNote/deploy
 cp -n .env.example .env
 ```

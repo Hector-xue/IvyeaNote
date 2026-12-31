@@ -38,22 +38,14 @@ export interface FileSyncStatus {
  * 时间戳由 sync.ts 用 `toISOString().replace(/[:.]/g,'-').slice(0,19)` 生成，
  * 形如 `2026-08-29T10-30-00`（毫秒和 Z 被 slice 掉了）。
  */
-const CONFLICT_SUFFIX = /\.conflict-\d{4}-\d{2}-\d{2}T[\d-]+\.md$/i;
+const CONFLICT_SUFFIX = /\.conflict-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:-\d+)?(?=\.[^./]+$|$)/i;
 
 export function isConflictCopy(path: string): boolean {
   return CONFLICT_SUFFIX.test(path);
 }
 
-/**
- * 从冲突副本反解原路径。
- *
- * ⚠️ **`.md` 必须补回来**。App.tsx 里原来那份写的是 `.replace(SUFFIX, '')`，
- * 而 SUFFIX 把结尾的 `.md` 也吃进去了，于是 `a.conflict-….md` 反解成 `a`——
- * 「采用副本」会把内容写进一个**没有扩展名的新文件**，原来的 `a.md` 原封不动。
- * 用户以为冲突解决了，实际笔记还是旧内容、目录里还多出一个垃圾文件。
- */
 export function originalOfConflict(path: string): string {
-  return path.replace(CONFLICT_SUFFIX, '.md');
+  return path.replace(CONFLICT_SUFFIX, '');
 }
 
 /**
@@ -91,6 +83,10 @@ export function classifyVault(
     });
   }
   for (const [path, hash] of assetHashes ?? []) {
+    if (isConflictCopy(path)) {
+      out.push({ path, state: 'conflict', version: meta.versions[path] });
+      continue;
+    }
     const version = meta.versions[path];
     if (version === undefined) {
       out.push({ path, state: 'new' });

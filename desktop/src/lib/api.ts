@@ -291,9 +291,18 @@ export class SyncClient {
   pullPage(
     vaultId: number,
     cursor: number,
-    limit = 500
-  ): Promise<{ changes: ServerChange[]; next_cursor: number }> {
-    return this.req(`/sync/changes?vault_id=${vaultId}&cursor=${cursor}&limit=${limit}`);
+    limit = 500,
+    latest = false
+  ): Promise<{ changes: ServerChange[]; next_cursor: number; latest?: boolean }> {
+    return this.req(`/sync/changes?vault_id=${vaultId}&cursor=${cursor}&limit=${limit}${latest ? '&latest=1' : ''}`);
+  }
+
+  async hasContent(vaultId: number, path: string, hash: string): Promise<boolean> {
+    const result = await this.req<{ matched?: boolean; versions?: HistoryVersion[] }>(
+      `/sync/history?vault_id=${vaultId}&path=${encodeURIComponent(path)}&limit=200&match=${encodeURIComponent(hash)}`
+    );
+    // 旧服务端忽略 match，照旧返回最近 200 个版本。
+    return result.matched ?? result.versions?.some((v) => v.blob_hash === hash) ?? false;
   }
 
   // ---------- 文件历史（v0.11.24） ----------

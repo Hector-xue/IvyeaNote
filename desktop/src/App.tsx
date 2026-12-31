@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ConflictReview } from './ui/ConflictReview';
+import { loadReview, saveReview, type Review } from './lib/conflictReview';
 import { LoginView } from './ui/LoginView';
 import { SetupGuide } from './ui/SetupGuide';
 import { MainView, type SidebarTab } from './ui/MainView';
@@ -32,6 +34,7 @@ import { useDialog } from './ui/Dialog';
 import { useUpdater } from './hooks/useUpdater';
 import { useTabs, NEW_TAB } from './hooks/useTabs';
 import { useCommands } from './hooks/useCommands';
+import { isImagePath } from './lib/images';
 import { useAttachments } from './hooks/useAttachments';
 import { useObsidianImport } from './hooks/useObsidianImport';
 import { useTemplates } from './hooks/useTemplates';
@@ -94,6 +97,7 @@ import {
 import {
   classifyVault,
   originalOfConflict,
+  isConflictCopy,
   summarize,
   type FileSyncStatus,
 } from './lib/syncStatus';
@@ -430,10 +434,13 @@ export default function App() {
   /** 同步引擎（v0.7.8：三个复制粘贴的函数收进 hooks/useSyncEngine） */
   const afterPull = useCallback(async () => {
     const cur = currentPathRef.current;
-    if (!vault || !cur) return;
+    if (!vault || !cur || saveTimers.current.has(cur)) return;
+    const previous = docRef.current;
     try {
-      setDoc(await io.read(vault.localPath ?? '', cur));
+      const text = await io.read(vault.localPath ?? '', cur);
+      if (cur === currentPathRef.current && !saveTimers.current.has(cur) && previous === docRef.current) setDoc(text);
     } catch {
+      if (cur !== currentPathRef.current || saveTimers.current.has(cur) || previous !== docRef.current) return;
       // 远端把这篇删了：清空编辑区，别让用户对着一份已不存在的内容继续写
       setCurrentPath(null);
       setDoc(null);
@@ -457,10 +464,13 @@ export default function App() {
     const root = vault.localPath ?? '';
     const cur = currentPathRef.current;
     const spl = splitPathRef.current;
+    const previous = docRef.current, previousSplit = splitDocRef.current;
     if (cur && !saveTimers.current.has(cur)) {
       try {
         const text = await io.read(root, cur);
-        setDoc((prev) => (prev === text ? prev : text));
+        if (cur === currentPathRef.current && !saveTimers.current.has(cur)) {
+          setDoc(prev => prev === previous ? text : prev);
+        }
       } catch {
         // 被外部删了/改名了：列表刷新会把它从树里去掉，这里不动编辑区
       }
@@ -468,7 +478,9 @@ export default function App() {
     if (spl && spl !== cur && !saveTimers.current.has(spl)) {
       try {
         const text = await io.read(root, spl);
-        setSplitDoc((prev) => (prev === text ? prev : text));
+        if (spl === splitPathRef.current && !saveTimers.current.has(spl)) {
+          setSplitDoc(prev => prev === previousSplit ? text : prev);
+        }
       } catch {
         /* 同上 */
       }
@@ -576,6 +588,7 @@ export default function App() {
     syncing,
     lastReport,
     setLastReport,
+    withLocalWrite,
     sync: doSync,
     autoSync: doAutoSync,
     syncAllowingDeletes,
@@ -599,6 +612,7 @@ export default function App() {
       persist({ ...cur });
     },
     afterPull,
+    refreshOpenNotes: reloadExternal,
     errText,
     onUnlinked: relink,
     onAuthExpired,
@@ -639,6 +653,7 @@ export default function App() {
     openWithSystemApp,
     closePdf: onClosePdf,
   } = useAttachments({
+    allFiles, metaOf,
     vaultPath: vault ? vault.localPath ?? '' : null,
     io,
     refreshFiles,
@@ -990,11 +1005,22 @@ export default function App() {
    */
   const [imageView, setImageView] = useState<{ path: string; url: string } | null>(null);
 
+  const [review, setReview] = useState<Review | null>(null);
+  useEffect(() => { setReview(null); }, [io]);
+
   const openFile = useCallback(
     async (path: string) => {
       if (!vault) return;
       try {
         const text = await io.read(vault.localPath ?? '', path);
+        if (isConflictCopy(path)) {
+          const item = await loadReview(io, vault.localPath ?? '', path, text);
+          if (item) {
+            setReview(item);
+            return;
+          }
+          toast('副本格式或路径有变化，已打开源文件，请手动核对。', 'info');
+        }
         onClosePdf();
         /*
          * v0.11.11：打开笔记时把 `.base` 表格收起来。
@@ -1049,6 +1075,7 @@ export default function App() {
       if (!vault) return;
       const target = path ?? currentPath;
       if (!target) return;
+      if (isConflictCopy(target)) return openFile(target);
       try {
         const text = await io.read(vault.localPath ?? '', target);
         setSplitPath(target);
@@ -1057,7 +1084,7 @@ export default function App() {
         toast(`右侧打开失败：${errText(e)}`, 'error');
       }
     },
-    [vault, io, currentPath, toast]
+    [vault, io, currentPath, toast, openFile]
   );
   const closeSplit = useCallback(() => {
     setSplitPath(null);
@@ -1126,13 +1153,17 @@ export default function App() {
    */
   const {
     tabs: openTabs,
-    open: openFileInTab,
+    open: openTab,
     openBlank: openBlankTab,
     activeNote: activeTab,
     close: closeTab,
     remap: remapTabs,
     prune: pruneTabs,
   } = useTabs({ openFile });
+  const openFileInTab = useCallback(
+    (path: string, opts?: { newTab?: boolean }) => isConflictCopy(path) ? openFile(path) : openTab(path, opts),
+    [openFile, openTab]
+  );
 
   /*
    * v0.11.16：**标签栏跟着文件列表走。**
@@ -1238,7 +1269,7 @@ export default function App() {
         }
         return;
       }
-      if (/\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(rel)) {
+      if (isImagePath(rel)) {
         const url = await resolveImage(rel);
         if (url) {
           setImageView({ path: rel, url });
@@ -2402,52 +2433,52 @@ export default function App() {
     const t = window.setInterval(() => setPairLeft((n) => (n > 0 ? n - 1 : 0)), 1000);
     return () => window.clearInterval(t);
   }, [pairInfo, pairLeft]);
-  const conflictFiles = lastReport?.conflicts ?? [];
-  /**
-   * 从副本名反解原路径。原来这里自己写了一份正则且**把 .md 一起吃掉了**
-   * （`replace(SUFFIX, '')`），「采用副本」于是写进一个没有扩展名的新文件、
-   * 原笔记纹丝不动。现在与同步状态面板共用 lib/syncStatus 的那一份。
-   */
-  const originalOf = originalOfConflict;
+  // 从当前库重建，不能让下一次同步的空报告把未处理副本藏起来。
+  const conflictFiles = useMemo(() => allFiles.filter(isConflictCopy), [allFiles]);
 
-  /** 裁决：保留我的（原文件内容胜出），删掉副本 */
-  const resolveKeepMine = useCallback(
-    async (copy: string) => {
-      if (!vault) return;
-      try {
-        await io.remove(vault.localPath ?? '', copy);
-        setLastReport((r) => (r ? { ...r, conflicts: r.conflicts.filter((c) => c !== copy) } : r));
-        await refreshFiles();
-        void doSync();
-        toast('已保留我的版本', 'ok');
-      } catch (e) {
-        toast(`操作失败：${errText(e)}`, 'error');
-      }
-    },
-    [vault, io, refreshFiles, doSync, toast]
-  );
+  const finishReview = async (item: Review, text: string) => {
+    if (!vault || item.io !== io) throw new Error('笔记库已切换，请重新打开副本。');
+    const { original, copy } = item;
+    if (saveTimers.current.has(original) || saveTimers.current.has(copy)) {
+      throw new Error('本地编辑尚未写入，请稍后重试。');
+    }
+    const archived = await withLocalWrite(() => saveReview(item, text));
+    setReview(null);
+    if (splitPathRef.current === original) setSplitDoc(text);
+    if (splitPathRef.current === copy) closeSplit();
+    noteIndex.touch(original, text);
+    launcherRef.current?.notePersisted(original, text);
+    await refreshFiles();
+    await openFileInTab(original);
+    if (prefs.autoSync) void doSync();
+    if (archived) toast('已保存到原笔记，副本已移入回收站', 'ok');
+    else toast('原笔记已保存，副本未能移入回收站，请核对。', 'error');
+  };
 
-  /** 裁决：采用副本（冲突副本内容胜出），写回原路径并删副本 */
-  const resolveUseCopy = useCallback(
-    async (copy: string) => {
-      if (!vault) return;
-      const original = originalOf(copy);
-      try {
-        const content = await io.read(vault.localPath ?? '', copy);
-        await io.write(vault.localPath ?? '', original, content);
-        await io.remove(vault.localPath ?? '', copy);
-        if (currentPath === original) setDoc(content);
-        setLastReport((r) => (r ? { ...r, conflicts: r.conflicts.filter((c) => c !== copy) } : r));
-        await refreshFiles();
-        void doSync();
-        toast(`已采用冲突副本：${original}`, 'ok');
-      } catch (e) {
-        toast(`操作失败：${errText(e)}`, 'error');
-      }
-    },
-    [vault, io, currentPath, refreshFiles, doSync, toast]
-  );
-
+  // 附件没有可合并的文本。按字节备份和替换，保留原有的整份选择。
+  const acceptAssetCopy = async (copy: string) => {
+    if (!vault) return;
+    const original = originalOfConflict(copy);
+    const root = vault.localPath ?? '';
+    if (!await confirm({ title: '采用附件副本', description: '原附件将先备份到回收站。', okText: '采用副本' })) return;
+    try {
+      await withLocalWrite(async () => {
+        const bytes = await io.readBinary(root, copy);
+        if (await io.exists(root, original)) {
+          let backup = trashPathFor(original);
+          while (await io.exists(root, backup)) backup = nextTrashName(backup);
+          await io.writeBinary(root, backup, await io.readBinary(root, original));
+        }
+        await io.writeBinary(root, original, bytes);
+        await io.remove(root, copy);
+      });
+      await refreshFiles();
+      if (prefs.autoSync) void doSync();
+      toast('已采用附件副本', 'ok');
+    } catch (e) {
+      toast(`处理失败：${errText(e)}`, 'error');
+    }
+  };
 
   // ---------- Obsidian 一键导入（v0.8.0 P1.4 搬进 hooks/useObsidianImport） ----------
 
@@ -3266,44 +3297,44 @@ export default function App() {
       }}
       onOpen={(p) => {
         setShowSyncStatus(false);
-        void openFileInTab(p);
+        if (/\.(md|markdown)$/i.test(p)) void openFileInTab(p);
+        else if (/\.pdf$/i.test(p)) void onOpenPdf(p);
+        else void onOpenAttachment(p);
       }}
       onClose={() => setShowSyncStatus(false)}
     />
   ) : null;
 
-  const conflictEl = showConflict && conflictFiles.length > 0 ? (
-        <div className="dlg-mask" onMouseDown={(e) => e.target === e.currentTarget && setShowConflict(false)}>
-          <div className="dlg-card trash-card" role="dialog" aria-modal="true" aria-label="同步冲突">
-            <h2 className="dlg-title">同步冲突（{conflictFiles.length}）</h2>
-            <p className="dlg-desc">
-              两台设备同时改了同一篇笔记。选择保留哪个版本；两个版本内容不同，建议先打开确认再选。
-            </p>
-            <ul className="trash-list">
-              {conflictFiles.map((copy) => (
-                <li key={copy} className="trash-item conflict-item">
-                  <span className="ti-name" title={copy}>
-                    {originalOf(copy)}
-                  </span>
-                  <button className="btn ghost" onClick={() => void openFile(copy)} title="先看看副本内容">
-                    查看副本
-                  </button>
-                  <button className="btn ghost" onClick={() => void resolveKeepMine(copy)}>
-                    保留我的
-                  </button>
-                  <button className="btn primary" onClick={() => void resolveUseCopy(copy)}>
-                    用副本内容
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <div className="dlg-actions">
-              <button className="btn primary" onClick={() => setShowConflict(false)}>
-                稍后处理
-              </button>
-            </div>
-          </div>
+  const conflictEl = review && review.io === io ? (
+    <ConflictReview key={review.copy} review={review} syncing={syncing}
+      onClose={() => setReview(null)} onSave={text => finishReview(review, text)} />
+  ) : showConflict && conflictFiles.length > 0 ? (
+    <div className="dlg-mask" onMouseDown={e => e.target === e.currentTarget && setShowConflict(false)}>
+      <div className="dlg-card trash-card" role="dialog" aria-modal="true" aria-label="同步冲突">
+        <h2 className="dlg-title">同步冲突（{conflictFiles.length}）</h2>
+        <ul className="trash-list">
+          {conflictFiles.map(copy => {
+            const note = /\.(md|markdown)$/i.test(copy);
+            return <li key={copy} className="trash-item conflict-item">
+              <span className="ti-name" title={copy}>{originalOfConflict(copy)}</span>
+              <button className="btn primary" onClick={() => {
+                setShowConflict(false);
+                if (note) void openFile(copy);
+                else if (/\.pdf$/i.test(copy)) void onOpenPdf(copy);
+                else void onOpenAttachment(copy);
+              }}>{note ? '对照并合并' : '查看副本'}</button>
+              {!note && <>
+                <button className="btn" onClick={() => { setShowConflict(false); void onDeleteFile(copy); }}>保留原件</button>
+                <button className="btn" onClick={() => { setShowConflict(false); void acceptAssetCopy(copy); }}>采用副本</button>
+              </>}
+            </li>;
+          })}
+        </ul>
+        <div className="dlg-actions">
+          <button className="btn" onClick={() => setShowConflict(false)}>稍后处理</button>
         </div>
+      </div>
+    </div>
   ) : null;
 
   /*
@@ -3603,8 +3634,11 @@ export default function App() {
     .filter((v) => state.account || v.id < 0)
     .map((v) => ({ id: v.id, name: vaultDisplayName(v), location: vaultLocationLabel(v) }));
 
+  // 对照页在两种布局中保持同一挂载位置，缩放窗口或旋转屏幕时保留逐处选择。
   if (isMobile && vault) {
     return (
+      <>
+      {conflictEl}
       <div className="app">
         <MobileView
           vault={vault}
@@ -3733,11 +3767,11 @@ export default function App() {
         {/* 这三个弹层此前只挂在桌面分支上：手机点「生成配对码」什么都不出现，
             冲突和同步状态在手机上则完全没有出口 */}
         {pairEl}
-        {conflictEl}
         {syncStatusEl}
         {dialogEl}
         {toastEl}
       </div>
+      </>
     );
   }
 
@@ -3795,6 +3829,7 @@ export default function App() {
 
   return (
     <>
+      {conflictEl}
       {topBarEl}
       <div className="app">
       <MainView
@@ -3887,6 +3922,8 @@ export default function App() {
          */
         sidebarTab={sidebarTab}
         onSidebarTab={(t) => {
+          if (!sidebarOpen) toggleSidebar();
+          setSideSearchSeed(null);
           setSidebarTab(t);
           if (t === 'trash') void trash.reload(); // 切过去就刷新一次，别看陈的
         }}
@@ -3951,7 +3988,6 @@ export default function App() {
       {/* 图谱不再是盖住全屏的一层：它开在主区里（见 ui/MainView 的 graphOpen） */}
       {/* 标签同样搬进了左栏面板；手机端那张 TagPanel 弹层保留（抽屉里没有 ribbon） */}
       {pairEl}
-      {conflictEl}
       {settingsEl}
       {/*
         v0.11.16：回收站那张对话框删掉了——它现在是左栏的一个面板（ui/SidePanes）。

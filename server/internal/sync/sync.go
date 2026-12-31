@@ -134,8 +134,8 @@ func ApplyPush(ctx context.Context, tx store.Tx, vaultID, userID int64, deviceID
 }
 
 // Pull 按游标增量拉取变更流，返回本页变更与下一游标。
-func Pull(ctx context.Context, st store.Store, vaultID, cursor int64, limit int) ([]Change, int64, error) {
-	rows, next, err := st.Pull(ctx, vaultID, cursor, limit)
+func Pull(ctx context.Context, st store.Store, vaultID, cursor int64, limit int, latest bool) ([]Change, int64, error) {
+	rows, next, err := st.Pull(ctx, vaultID, cursor, limit, latest)
 	if err != nil {
 		return nil, cursor, err
 	}

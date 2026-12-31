@@ -297,11 +297,22 @@ func (s *PGStore) BeginTx(ctx context.Context) (Tx, error) {
 	return &PGTx{tx: tx}, nil
 }
 
-func (s *PGStore) Pull(ctx context.Context, vaultID, cursor int64, limit int) ([]Change, int64, error) {
-	rows, err := s.pool.Query(ctx,
-		`SELECT id, vault_id, device_id, client_change_id, path, op, blob_hash, version, base_version, created_at
-		 FROM changes WHERE vault_id=$1 AND id>$2 ORDER BY id LIMIT $3`,
-		vaultID, cursor, limit)
+func (s *PGStore) HasContent(ctx context.Context, vaultID int64, path, hash string) (bool, error) {
+	var found bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM changes
+        WHERE vault_id=$1 AND path=$2 AND blob_hash=$3 AND op='upsert')`, vaultID, path, hash).Scan(&found)
+	return found, err
+}
+
+func (s *PGStore) Pull(ctx context.Context, vaultID, cursor int64, limit int, latest bool) ([]Change, int64, error) {
+	query := `SELECT id, vault_id, device_id, client_change_id, path, op, blob_hash, version, base_version, created_at
+         FROM changes c WHERE vault_id=$1 AND id>$2`
+	if latest {
+		// 必须先选当前头再分页。跨页更新的新版本会以更大的 id 出现在后续请求中。
+		query += ` AND EXISTS (SELECT 1 FROM heads h WHERE h.vault_id=c.vault_id
+                  AND h.path=c.path AND h.version=c.version)`
+	}
+	rows, err := s.pool.Query(ctx, query+` ORDER BY id LIMIT $3`, vaultID, cursor, limit)
 	if err != nil {
 		return nil, cursor, err
 	}

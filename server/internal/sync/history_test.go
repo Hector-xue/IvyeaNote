@@ -148,3 +148,36 @@ func TestDeletedFiles_带删除前最后一版(t *testing.T) {
 		t.Fatalf("历史里应能看到那次删除：%+v", hist)
 	}
 }
+
+func TestLatestPullHistoryAndDeletes(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	uid, _ := st.CreateUser(ctx, "pull@example.test", "x")
+	_ = st.CreateDevice(ctx, "writer", uid)
+	vid, _ := st.CreateVault(ctx, uid, "first")
+	other, _ := st.CreateVault(ctx, uid, "second")
+	push(t, st, other, uid, "writer", "a.md", "upsert", "other", 0)
+	for i := int64(0); i < 205; i++ {
+		push(t, st, vid, uid, "writer", "a.md", "upsert", fmt.Sprint(i), i)
+	}
+	push(t, st, vid, uid, "writer", "b.md", "upsert", "note", 0)
+	push(t, st, vid, uid, "writer", "a.md", "delete", "", 205)
+	all, end, err := Pull(ctx, st, vid, 0, 500, false)
+	if err != nil || len(all) != 207 {
+		t.Fatalf("full count=%d err=%v", len(all), err)
+	}
+	first, next, err := Pull(ctx, st, vid, all[1].Seq, 1, true)
+	if err != nil || len(first) != 1 || first[0].Path != "b.md" || next != all[205].Seq {
+		t.Fatalf("first page=%v cursor=%d err=%v", first, next, err)
+	}
+	second, last, err := Pull(ctx, st, vid, next, 1, true)
+	if err != nil || len(second) != 1 || second[0].Op != "delete" || last != end {
+		t.Fatalf("second page=%v cursor=%d err=%v", second, last, err)
+	}
+	for id, want := range map[int64]bool{vid: true, other: false} {
+		got, err := st.HasContent(ctx, id, "a.md", hashOf([]byte("0")))
+		if err != nil || got != want {
+			t.Fatalf("older than 200 versions, vault=%d got=%t err=%v", id, got, err)
+		}
+	}
+}

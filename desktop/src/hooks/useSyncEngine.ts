@@ -33,6 +33,7 @@ export interface SyncEngineDeps {
   persist(used: VaultMeta): void;
   /** 拉取之后的额外动作：远端可能改了当前打开的那篇，要重读 */
   afterPull(): Promise<void>;
+  refreshOpenNotes?(): Promise<void>;
   errText(e: unknown): string;
   /**
    * 服务端不认当前这个库时的自愈动作：把它接回云端，接上了返回 true。
@@ -73,6 +74,7 @@ export interface SyncEngine {
    * 只放行这一轮：下一轮如果又少了一大批，照样拦。
    */
   syncAllowingDeletes(): Promise<void>;
+  withLocalWrite<T>(write: () => Promise<T>): Promise<T>;
 }
 
 /** `fetch` 压根没发出去（跨域被拦 / 没网 / 服务器没起来）——api.ts 统一包成这个 code */
@@ -92,7 +94,7 @@ function quiet(report: SyncReport, auto: boolean): SyncReport {
 }
 
 export function useSyncEngine(deps: SyncEngineDeps): SyncEngine {
-  const { client, vault, io, deviceId, refresh, persist, afterPull, errText, onUnlinked, onAuthExpired } =
+  const { client, vault, io, deviceId, refresh, persist, afterPull, refreshOpenNotes, errText, onUnlinked, onAuthExpired } =
     deps;
   const [syncing, setSyncing] = useState(false);
   const [lastReport, setLastReport] = useState<SyncReport | null>(null);
@@ -146,11 +148,8 @@ export function useSyncEngine(deps: SyncEngineDeps): SyncEngine {
           relinked.current = false;
         }
         await refresh();
-        // 只在【显式拉取】时重读当前文件，保持与重构前一致。
-        // full 模式也会拉到远端改动，理论上当前文件同样可能过期；但用户正在打字时
-        // 用磁盘内容盖掉编辑器里的 doc，有丢按键的风险。重构里不改行为——
-        // 这个取舍留给「同步状态面板」那批（方案 v2 P4.3）一起处理。
         if (mode === 'pull') await afterPull();
+        else if (report.pulled) await refreshOpenNotes?.();
         persist(vault);
       } catch (e) {
         /*
@@ -182,7 +181,7 @@ export function useSyncEngine(deps: SyncEngineDeps): SyncEngine {
         setSyncing(false);
       }
     },
-    [client, vault, io, deviceId, refresh, persist, afterPull, errText, onUnlinked, onAuthExpired]
+    [client, vault, io, deviceId, refresh, persist, afterPull, refreshOpenNotes, errText, onUnlinked, onAuthExpired]
   );
 
   // 重接成功后补一轮完整同步。依赖只有 resyncAt：effect 执行时 `run` 已经是
@@ -199,5 +198,16 @@ export function useSyncEngine(deps: SyncEngineDeps): SyncEngine {
   const download = useCallback(() => run('pull'), [run]);
   const syncAllowingDeletes = useCallback(() => run('full', false, { allowMassDelete: true }), [run]);
 
-  return { syncing, lastReport, setLastReport, sync, autoSync, upload, download, syncAllowingDeletes };
+  // 在核对原文、写盘、归档副本之间不允许另一次同步插入。
+  const withLocalWrite = useCallback(async <T,>(write: () => Promise<T>) => {
+    if (running.current) throw new Error('正在同步，请稍后保存。');
+    running.current = true;
+    try {
+      return await write();
+    } finally {
+      running.current = false;
+    }
+  }, []);
+
+  return { withLocalWrite, syncing, lastReport, setLastReport, sync, autoSync, upload, download, syncAllowingDeletes };
 }

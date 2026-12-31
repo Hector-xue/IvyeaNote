@@ -13,10 +13,11 @@
  * 底部五个文字按钮（新建笔记 / 新建文件夹 / 检查更新 / 新建笔记库 / 登录同步）。
  * 功能没少，但它读起来像一个设置页，不像一个文件浏览器。
  */
-import { useMemo, useRef } from 'react';
+import { useDeferredValue, useMemo, useRef } from 'react';
 import { RibbonIcon } from '../Icons';
 import { buildFileTree, displayName, fileBadge, type TreeNode } from '../FileTree';
-import { searchNotes, type SearchDoc } from '../../lib/searchIndex';
+import { useTreeBrowser } from '../TreeBrowser';
+import { searchVault, type SearchDoc } from '../../lib/searchIndex';
 
 interface Props {
   open: boolean;
@@ -52,28 +53,24 @@ interface Props {
 }
 
 export function Drawer(props: Props) {
-  const searching = props.query.trim() !== '' && !!props.searchDocs;
+  const paths = props.allFiles ?? props.files;
+  const browser = useTreeBrowser(paths, props.emptyDirs, props.collapsedDirs, props.onToggleDir);
+  const searching = props.query.trim() !== '';
+  const deferred = useDeferredValue(props.query);
   const hits = useMemo(
-    () => (searching ? searchNotes(props.searchDocs!, props.query, 40) : []),
-    [searching, props.searchDocs, props.query]
+    () => searchVault(props.searchDocs ?? [], paths, browser.dirs, deferred),
+    [props.searchDocs, paths, browser.dirs, deferred]
   );
   const tree = useMemo(
     () =>
-      buildFileTree(props.allFiles ?? props.files, props.emptyDirs, {
+      buildFileTree(browser.visible, props.emptyDirs, {
         sort: props.sortMode,
         mtimeOf: props.mtimeOf,
         pinned: props.pinned,
       }),
-    [props.allFiles, props.files, props.emptyDirs, props.sortMode, props.mtimeOf, props.pinned]
+    [browser.visible, props.emptyDirs, props.sortMode, props.mtimeOf, props.pinned]
   );
-  const dirCount = useMemo(() => {
-    const set = new Set(props.emptyDirs);
-    for (const f of props.files) {
-      const parts = f.split('/');
-      for (let i = 1; i < parts.length; i++) set.add(parts.slice(0, i).join('/'));
-    }
-    return set.size;
-  }, [props.files, props.emptyDirs]);
+  const dirCount = browser.dirs.size;
 
   /**
    * 长按呼出操作单。
@@ -152,6 +149,8 @@ export function Drawer(props: Props) {
         <div key={node.path} className="m-tree-node">
           <div
             className="m-tree-row m-tree-dir"
+            data-tree-dir={node.path}
+            tabIndex={-1}
             style={pad}
             onClick={clickUnlessPressed(() => props.onToggleDir(node.path))}
             {...longPressHandlers('dir', node.path, node.name)}
@@ -216,6 +215,7 @@ export function Drawer(props: Props) {
           <button className="m-dr-icon" onClick={props.onSort} aria-label="排序">
             <RibbonIcon name="sort" size={19} />
           </button>
+          {browser.toggleImages}
           <button className="m-dr-icon" onClick={props.onCollapseAll} aria-label="全部折叠">
             <RibbonIcon name="collapse" size={19} />
           </button>
@@ -228,7 +228,9 @@ export function Drawer(props: Props) {
           <RibbonIcon name="search" size={16} />
           <input
             value={props.query}
-            placeholder="搜索笔记"
+            type="search"
+            aria-label="搜索文件、文件夹和正文"
+            placeholder="搜索文件、文件夹和正文"
             onChange={(e) => props.onQuery(e.target.value)}
           />
           {props.query && (
@@ -241,14 +243,19 @@ export function Drawer(props: Props) {
         <div className="m-dr-body">
           {searching ? (
             hits.length === 0 ? (
-              <p className="m-dr-empty">没有匹配的笔记</p>
+              <p className="m-dr-empty">没有匹配的文件、文件夹或正文</p>
             ) : (
               <>
-                <div className="m-dr-hint">{hits.length} 篇匹配</div>
+                <div className="m-dr-hint">{hits.length === 60 ? '前 60' : hits.length} 项匹配</div>
                 {hits.map((h) => (
-                  <button key={h.path} className="m-hit" onClick={() => props.onSelect(h.path)}>
+                  <button key={h.path} className="m-hit" onClick={() => {
+                    if (!h.folder) return openTreeFile(h.path);
+                    props.onQuery('');
+                    browser.reveal(h.path);
+                  }}>
                     <span className="m-hit-title">
-                      {displayName(h.path.split('/').pop() ?? h.path, true)}
+                      {h.folder && <RibbonIcon name="folder" size={15} />}
+                      {displayName(h.path.split('/').pop() ?? h.path, !h.folder)}
                     </span>
                     {h.path.includes('/') && (
                       <span className="m-hit-dir">{h.path.slice(0, h.path.lastIndexOf('/'))}</span>
@@ -266,7 +273,8 @@ export function Drawer(props: Props) {
             <>
               {tree.map((n) => renderNode(n, 0))}
               {/* v0.11.1：删掉底部那个扁平的「PDF」分组，PDF 现在在树里自己的文件夹中 */}
-              {(props.allFiles ?? props.files).length === 0 && (
+              {paths.length > 0 && !tree.length && <p className="m-dr-empty">点击上方图片按钮可查看原图</p>}
+              {paths.length === 0 && (
                 <p className="m-dr-empty">还没有笔记，点上面的「新建笔记」开始</p>
               )}
             </>

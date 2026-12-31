@@ -8,10 +8,15 @@
  * 检索走 `lib/searchIndex` 的倒排索引（与命令面板同一套），不另起炉灶。
  */
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { searchNotes, type SearchDoc } from '../lib/searchIndex';
+import { RibbonIcon } from './Icons';
+import { searchVault, type SearchDoc } from '../lib/searchIndex';
 
 interface Props {
   docs: SearchDoc[];
+  paths: string[];
+  dirs: Set<string>;
+  onFolder(path: string): void;
+  onBack(): void;
   currentPath: string | null;
   /** 点标题：打开这篇 */
   onOpen(path: string): void;
@@ -44,8 +49,8 @@ export function SearchPanel(props: Props) {
   const deferred = useDeferredValue(q);
 
   const hits = useMemo(
-    () => (deferred.trim() ? searchNotes(props.docs, deferred, 60) : []),
-    [props.docs, deferred]
+    () => (deferred.trim() ? searchVault(props.docs, props.paths, props.dirs, deferred) : []),
+    [props.docs, props.paths, props.dirs, deferred]
   );
 
   return (
@@ -55,10 +60,15 @@ export function SearchPanel(props: Props) {
           className="sp-input"
           type="search"
           value={q}
-          placeholder="搜索全部笔记…"
+          placeholder="搜索文件、文件夹和正文"
+          aria-label="搜索文件、文件夹和正文"
+          onKeyDown={e => { if (e.key === 'Escape') props.onBack(); }}
           autoFocus
           onChange={(e) => setQ(e.target.value)}
         />
+        <button className="tree-images" aria-label="返回文件列表" onClick={props.onBack}>
+          <RibbonIcon name="close" size={16} />
+        </button>
       </div>
 
       {q.trim() === '' ? (
@@ -66,10 +76,10 @@ export function SearchPanel(props: Props) {
           支持 <code>"精确短语"</code>、<code>path:目录</code>、<code>tag:标签</code>
         </p>
       ) : hits.length === 0 ? (
-        <p className="sp-tip">没有匹配的笔记</p>
+        <p className="sp-tip">没有匹配的文件、文件夹或正文</p>
       ) : (
         <>
-          <p className="sp-count">{hits.length} 篇匹配</p>
+          <p className="sp-count">{hits.length === 60 ? '前 60' : hits.length} 项匹配</p>
           <div className="sp-list">
             {hits.map((h) => (
               <div
@@ -77,8 +87,9 @@ export function SearchPanel(props: Props) {
                 className={`sp-hit ${props.currentPath === h.path ? 'active' : ''}`}
                 title={h.path}
               >
-                <button className="sp-hit-head" onClick={() => props.onOpen(h.path)}>
-                  <span className="sp-title">{titleOf(h.path)}</span>
+                <button className="sp-hit-head" onClick={() => h.folder ? props.onFolder(h.path) : props.onOpen(h.path)}>
+                  {h.folder && <RibbonIcon name="folder" size={15} />}
+                  <span className="sp-title">{h.folder ? h.path.split('/').pop() : titleOf(h.path)}</span>
                   {dirOf(h.path) && <span className="sp-dir">{dirOf(h.path)}</span>}
                 </button>
                 {h.preview.map((p, i) => (

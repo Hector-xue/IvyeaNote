@@ -3069,3 +3069,35 @@ button.st-item:hover {
    --m-bottom-h 归零，正文底部留白和 toast 位置跟着让出来。 */
 :root[data-kb] .m-app.format-open { --m-bottom-h: 0px; }
 :root[data-kb] .m-app.format-open .m-bottom { display: none; }
+
+/* 文件树搜索与图片显示偏好 */
+.tree-search-row, .sp-input-row { display: flex; align-items: center; gap: 4px; flex: none; }
+.sidebar:has(> .tree-search-row) { gap: 5px; }
+.tree-search-row { padding: 0 4px; }
+.tree-search, .tree-images {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 34px; color: var(--muted); border-radius: 8px; font: inherit;
+  cursor: pointer; border: 1px solid transparent; background: transparent;
+}
+.tree-search {
+  min-width: 0; flex: 1; gap: 7px; justify-content: flex-start;
+  background: var(--panel); padding: 5px 9px; border-color: var(--border); font-size: 13px;
+}
+.tree-search span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tree-images { width: 34px; flex: none; }
+.tree-images[aria-pressed=true], .tree-images:hover, .tree-search:hover {
+  color: var(--accent); background: var(--accent-weak);
+}
+[data-tree-dir]:focus { outline: 0; background: var(--accent-weak); color: var(--accent); }
+.sp-input { min-width: 0; }
+.sp-input-row { background: var(--panel-2); position: sticky; top: 0; z-index: 1; }
+.sp-hit-head svg, .m-hit-title svg { color: var(--accent); margin-right: 4px; flex: none; vertical-align: -2px; }
+.m-nav-btn span { font-size: 13px; margin-left: 4px; }
+.m-dr-search:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
+.m-dr-search input::-webkit-search-cancel-button { display: none; }
+.conflict-item { flex-wrap: wrap; }
+.conflict-item .ti-name { min-width: 80px; }
+@media (max-width: 500px) {
+  .conflict-item .ti-name { flex-basis: 100%; }
+  .conflict-item .btn { padding: 8px; }
+}

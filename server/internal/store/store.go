@@ -153,8 +153,10 @@ type Store interface {
 	// ---------- 同步（heads + changes） ----------
 	// BeginTx 开启事务；返回的 Tx 传给 Sync 方法族。
 	BeginTx(ctx context.Context) (Tx, error)
-	// Pull 按游标增量拉取某库的变更流。
-	Pull(ctx context.Context, vaultID, cursor int64, limit int) ([]Change, int64, error)
+	// HasContent 用于识别丢失账本后遗留在本地的旧文件，不受历史面板页数限制。
+	HasContent(ctx context.Context, vaultID int64, path, hash string) (bool, error)
+	// Pull 按游标增量拉取。latest 只返回当前版本，包含删除标记。
+	Pull(ctx context.Context, vaultID, cursor int64, limit int, latest bool) ([]Change, int64, error)
 
 	// ---------- 文件历史（v0.11.24） ----------
 	// History 某路径的历史版本，新的在前，最多 limit 条。

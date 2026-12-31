@@ -8,6 +8,7 @@ import { RightPanel, loadRightPanelCollapsed, saveRightPanelCollapsed } from './
 import { usePanelWidth } from '../hooks/usePanelWidth';
 import { ContextMenu, type MenuAnchor } from './ContextMenu';
 import { aiSubmenu, type AiMenuAction } from '../lib/editorMenu';
+import { useTreeBrowser } from './TreeBrowser';
 import { SearchPanel } from './SearchPanel';
 import { GraphView } from './GraphView';
 import { TagPane, TrashPane } from './SidePanes';
@@ -272,14 +273,16 @@ interface Props {
 
 export function MainView(props: Props) {
   /** v0.5.0 U3：递归树由扁平路径构建 */
+  const paths = props.allFiles ?? props.files;
+  const browser = useTreeBrowser(paths, props.emptyDirs, props.collapsedDirs, props.onToggleDir);
   const fileTree = useMemo(
     () =>
-      buildFileTree(props.allFiles ?? props.files, props.emptyDirs ?? [], {
+      buildFileTree(browser.visible, props.emptyDirs ?? [], {
         sort: props.sortMode,
         mtimeOf: props.mtimeOf,
         pinned: props.pinned,
       }),
-    [props.allFiles, props.files, props.emptyDirs, props.sortMode, props.mtimeOf, props.pinned]
+    [browser.visible, props.emptyDirs, props.sortMode, props.mtimeOf, props.pinned]
   );
 
   /**
@@ -636,12 +639,27 @@ export function MainView(props: Props) {
         )}
 
 
+        {sidebarTab === 'files' && (
+          <div className="tree-search-row">
+            <button className="tree-search" onClick={() => props.onSidebarTab?.('search')}>
+              <RibbonIcon name="search" size={16} /><span>搜索文件、文件夹和正文</span>
+            </button>
+            {browser.toggleImages}
+          </div>
+        )}
         <div className="file-list">
           {sidebarTab === 'search' ? (
             <SearchPanel
               docs={props.searchDocs ?? []}
               currentPath={props.currentPath}
-              onOpen={props.onSelect}
+              paths={paths}
+              dirs={browser.dirs}
+              onOpen={openTreeFile}
+              onFolder={dir => {
+                props.onSidebarTab?.('files');
+                browser.reveal(dir);
+              }}
+              onBack={() => props.onSidebarTab?.('files')}
               onOpenAt={props.onOpenAt}
               seed={props.searchSeed ?? null}
             />
@@ -679,7 +697,8 @@ export function MainView(props: Props) {
             文件名、脱离所在目录，几十篇笔记的库里根本滚不到——用户的原话是
             「pdf 依旧识别不到」。现在 PDF 和其它附件都在树里它们自己的文件夹中。
           */}
-          {(props.allFiles ?? props.files).length === 0 && (
+          {paths.length > 0 && !fileTree.length && <div className="empty">点击上方图片按钮可查看原图</div>}
+          {paths.length === 0 && (
             <div className="empty">还没有笔记。可「新建笔记」或从 Obsidian 一键导入。</div>
           )}
           </>

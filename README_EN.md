@@ -6,7 +6,7 @@
 
 **Local-first Markdown notes for writers and researchers.** Keep your journal and research in a folder on your computer. Follow backlinks or a graph to rediscover connections. Add AI or run your own sync server when you need it.
 
-[MIT](LICENSE) · [v0.11.40](https://github.com/Hector-xue/IvyeaNote/releases/tag/v0.11.40) · Windows, macOS, Linux, Android and Web
+[MIT](LICENSE) · [v0.11.41](https://github.com/Hector-xue/IvyeaNote/releases/tag/v0.11.41) · Windows, macOS, Linux, Android and Web
 
 <picture><source media="(max-width: 540px)" srcset="docs/demo/note-phone.webp"><img src="docs/demo/note-reading.webp" alt="A Week of Sounds, a field journal with dates, observations and a checklist for the next walk"></picture>
 
@@ -18,7 +18,7 @@
 - macOS　[Apple Silicon](https://note.ivyea.com/download/IvyeaNote-mac-arm64.dmg) · [Intel](https://note.ivyea.com/download/IvyeaNote-mac-x64.dmg)
 - Linux amd64　[Debian / Ubuntu](https://note.ivyea.com/download/IvyeaNote-linux-amd64.deb) · [AppImage](https://note.ivyea.com/download/IvyeaNote-linux-amd64.AppImage)
 
-Check for updates in the desktop app or get Android updates from [Releases](https://github.com/Hector-xue/IvyeaNote/releases/latest). In v0.11.40, new devices reconcile the latest server state on first sync. The session renewal fix also requires a server update. [Changelog](CHANGELOG.md)
+Check for updates in the desktop app or get Android updates from [Releases](https://github.com/Hector-xue/IvyeaNote/releases/latest). Version 0.11.41 lets you review highlighted conflicts and save the merged text to the original note. Update the server to fetch a shorter list of the latest changes per file. [Changelog](CHANGELOG.md)
 
 ## Make your first connection
 
@@ -71,11 +71,13 @@ Save frequent prompts as custom actions or open a daily or weekly review. Spacin
 
 **On Android**, notes live in app storage unless you bind a system folder. Export them or verify a full sync before uninstalling. Large folders can be slow to scan through Android's Storage Access Framework. Home screen widgets support pinned and recent notes, quick capture and tasks.
 
+Use the search field above the file tree or tap Search on mobile to find folders, file names and note text. The tree hides image files by default. Use the image button to show them or search by name. Both Markdown images and Obsidian image embeds such as `![[photo.png|300]]` display inside notes.
+
 ## Self-hosting
 
 ### Try sync on localhost
 
-Choose the [server binary](https://github.com/Hector-xue/IvyeaNote/releases/tag/v0.11.40) for Linux, macOS or Windows, available for amd64 and arm64. In your download directory on Linux x86-64, run the following.
+Choose the [server binary](https://github.com/Hector-xue/IvyeaNote/releases/tag/v0.11.41) for Linux, macOS or Windows, available for amd64 and arm64. In your download directory on Linux x86-64, run the following.
 
 ```bash
 chmod +x ivnote-server-linux-amd64
@@ -84,14 +86,14 @@ IVNOTE_LISTEN=127.0.0.1:8080 IVNOTE_DATA_DIR=./note-data ./ivnote-server-linux-a
 
 Keep the generated secret and initial administrator password safe. Check `http://127.0.0.1:8080/healthz` or open `http://127.0.0.1:8080/` to see the status page. A desktop client on the same computer can use this address. Public registration is off by default.
 
-> The v0.11.40 [standalone build](.github/workflows/release.yml) provides sync. Its `/app/` serves a [placeholder](server/internal/api/webui/index.html). Build the image below for the full web editor.
+> The v0.11.41 [standalone build](.github/workflows/release.yml) provides sync. Its `/app/` serves a [placeholder](server/internal/api/webui/index.html). Build the image below for the full web editor.
 
 ### Web editor with PostgreSQL
 
 Use Git, Docker and Compose v2. The build requires both `desktop/` and `server/` from a full source checkout.
 
 ```bash
-git clone --branch v0.11.40 --depth 1 https://github.com/Hector-xue/IvyeaNote.git
+git clone --branch v0.11.41 --depth 1 https://github.com/Hector-xue/IvyeaNote.git
 cd IvyeaNote/deploy
 cp -n .env.example .env
 ```

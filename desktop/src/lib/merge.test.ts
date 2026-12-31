@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { diffLines, merge3, conflictCopy } from './merge';
+import { diffLines, merge3, conflictCopy, mergeParts, parseConflictCopy } from './merge';
 
 const s = (lines: string[]) => lines.join('\n');
 
@@ -88,5 +88,39 @@ describe('conflictCopy', () => {
     expect(text).toContain('o');
     expect(text).toContain('t');
     expect(text).toContain('b');
+  });
+});
+
+describe('按实际重叠区域合并', () => {
+  it('相邻修改、删除和边界插入可以直接保留', () => {
+    expect(merge3('a\nb', 'A\nb', 'a\nB').merged).toBe('A\nB');
+    expect(merge3('a\nb\nc', 'a\nc', 'a\nb\nC').merged).toBe('a\nC');
+    expect(merge3('a\nb', 'a\nB', 'a\nb\n尾声').merged).toBe('a\nB\n尾声');
+  });
+  it('部分交叠保留两边各自未改动的行，列出所有冲突', () => {
+    const parts = mergeParts('a\nb\nc\nd\ne', 'A\nd\nE', 'a\nB\nd\n末');
+    expect(parts).toEqual([
+      { line: 1, base: ['a', 'b', 'c'], ours: ['A'], theirs: ['a', 'B'] },
+      ['d'],
+      { line: 5, base: ['e'], ours: ['E'], theirs: ['末'] },
+    ]);
+  });
+  it('连续两行修改只标记实际重叠的那一行', () => {
+    expect(mergeParts('甲\n乙', '本地甲\n本地乙', '甲\n服务端乙')).toEqual([
+      ['本地甲'],
+      { line: 2, base: ['乙'], ours: ['本地乙'], theirs: ['服务端乙'] },
+    ]);
+  });
+  it('长笔记两处修改间隔上万行', () => {
+    const doc = Array.from({ length: 15000 }, (_, i) => '行' + i).join('\n');
+    const parts = mergeParts(doc, '本地' + doc + '本地', '远端' + doc + '远端');
+    expect(parts.flatMap(p => Array.isArray(p) ? [] : [p.line])).toEqual([1, 15000]);
+  });
+  it('兼容旧三段式副本、正文代码块和尾部空行，损坏文件拒绝写回', () => {
+    const ours = '```js\nalert(1)\n```\n\n';
+    const raw = conflictCopy('a.md', merge3('', ours, 't'), 'now')
+      .replace(/^# 在 Ivyea Note.*$/m, '# 本文件由自动合并失败产生。请对比下方三个版本，保留正确内容后删除本文件。');
+    expect(parseConflictCopy(raw)).toEqual({ name: 'a.md', base: '', ours, theirs: 't' });
+    expect(parseConflictCopy(raw + '后添文字')).toBeNull();
   });
 });

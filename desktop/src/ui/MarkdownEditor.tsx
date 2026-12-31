@@ -53,6 +53,7 @@ import { focusTableCell, liveTables, runTableOp, tableAt, tableLinkOpener } from
 import { raiseToast } from './Toast';
 import { autocompletion } from '@codemirror/autocomplete';
 import { wikiCompletion } from '../lib/wikiComplete';
+import { isImagePath, resolveNoteImage } from '../lib/images';
 import { renderWikiLinks } from '../lib/wikilink';
 import { classifyLink, headingSlug, openExternal, resolveVaultPath } from '../lib/links';
 import { encodeHref, noteRelative } from '../lib/attachPath';
@@ -369,6 +370,24 @@ export function shouldApplyExternalDoc(
 marked.use({
   extensions: [
     {
+      name: 'ivImage',
+      level: 'inline',
+      start(src: string) { return src.indexOf('![['); },
+      tokenizer(src: string) {
+        const m = /^!\[\[([^\]\n|]+)(?:\|([^\]\n]*))?\]\]/.exec(src);
+        if (!m || !isImagePath(m[1].trim())) return undefined;
+        return { type: 'ivImage', raw: m[0], href: m[1].trim(), text: m[2] || '' };
+      },
+      renderer(token) {
+        const href = String(token.href);
+        const text = String(token.text);
+        const size = /^(\d{1,4})(?:x\d{1,4})?$/.exec(text);
+        const width = size ? ' width="' + size[1] + '"' : '';
+        const src = href.replaceAll('#', '%23').replaceAll('?', '%3F');
+        return '<img src="' + escapeHtml(src) + '" alt="' + escapeHtml(size || !text ? href : text) + '"' + width + '>';
+      },
+    },
+    {
       name: 'ivHighlight',
       level: 'inline',
       start(src: string) {
@@ -488,18 +507,7 @@ export async function resolveImagesIn(
   for (const img of Array.from(root.querySelectorAll('img'))) {
     const src = img.getAttribute('src') ?? '';
     img.dataset.src = src;
-    if (/^(https?:|data:|blob:)/.test(src)) continue;
-    const noteRel = resolveVaultPath(currentPath, src);
-    let url: string | null = null;
-    try {
-      url = await resolveImage(noteRel);
-    } catch {
-      try {
-        url = await resolveImage(decodeURIComponent(src));
-      } catch {
-        url = null;
-      }
-    }
+    const url = await resolveNoteImage(src, currentPath, resolveImage);
     if (url) img.src = url;
     else img.alt = `${img.alt}（图片加载失败：${src}）`;
   }
@@ -706,21 +714,8 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
         }
         imgPending.current.add(k);
         void (async () => {
-          let url: string | null = null;
-          if (/^(https?:|data:|blob:)/.test(src)) {
-            url = src;
-          } else {
-            // 与阅读态同一套：先按笔记自己的位置解析，再兜底老的库根相对写法
-            try {
-              url = await resolve(resolveVaultPath(pathRef.current, src));
-            } catch {
-              try {
-                url = await resolve(decodeURIComponent(src));
-              } catch {
-                url = null;
-              }
-            }
-          }
+          const url = await resolveNoteImage(src, pathRef.current, resolve);
+          if (resolveImageRef.current !== resolve) return;
           imgPending.current.delete(k);
           // 缓存无上限会随着翻阅一直涨（每个 blob URL 还占着内存），够用就好
           if (imgCache.current.size > 200) imgCache.current.clear();
@@ -732,6 +727,12 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     };
   }
   const imageApi = imageApiRef.current;
+  useEffect(() => {
+    // 正文先到、附件稍后同步到时，不能永远缓存第一次的「找不到」。
+    imgCache.current.clear();
+    imgPending.current.clear();
+    viewRef.current?.dispatch({ effects: imagesReadyEffect.of(null) });
+  }, [props.resolveImage]);
 
   const [imgBusy, setImgBusy] = useState(false);
   /** v0.11.0：编辑区右键菜单 */
@@ -991,34 +992,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     let cancelled = false;
     const imgs = Array.from(el.querySelectorAll('img'));
     void (async () => {
-      for (const img of imgs) {
-        const src = img.getAttribute('src') ?? '';
-        // 右键菜单要拿库内路径，而 src 待会儿就被换成 blob URL 了
-        img.dataset.src = src;
-        if (/^(https?:|data:|blob:)/.test(src)) continue;
-        /*
-         * v0.10.7：**按笔记自己的位置解析**，而不是拿库根去拼。
-         *
-         * Markdown 里的相对路径本来就是相对文件自己的，`<a href>` 那条路
-         * 早就走 `resolveVaultPath` 了，图片这条却一直漏着 —— 于是写入侧
-         * 写库根相对、读取侧也读库根相对，两头一起错、自洽，但只在这个应用里自洽。
-         * 第二次尝试是给 v0.10.6 及以前存量笔记的兜底：那些确实是库根相对。
-         */
-        const noteRel = resolveVaultPath(props.currentPath, src);
-        let url: string | null = null;
-        try {
-          url = await props.resolveImage!(noteRel);
-        } catch {
-          try {
-            url = await props.resolveImage!(decodeURIComponent(src));
-          } catch {
-            url = null;
-          }
-        }
-        if (cancelled) break;
-        if (url) img.src = url;
-        else img.alt = `${img.alt}（图片加载失败：${src}）`;
-      }
+      await resolveImagesIn(el, props.currentPath, props.resolveImage!);
       // v0.7.3 P4b：图片点击全屏预览（轻量 lightbox，点任意处关闭）
       if (cancelled) return;
       imgs.forEach((img) => {

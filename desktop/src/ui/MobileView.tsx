@@ -397,7 +397,7 @@ export function MobileView(props: Props) {
       ];
       // 冲突和同步状态在手机上此前既看不见也点不到——而"两台设备同时改了同一篇"
       // 正是多端同步最常撞上的事
-      if (!props.syncDisabled && (props.conflictCount ?? 0) > 0 && props.onOpenConflicts) {
+      if ((props.conflictCount ?? 0) > 0 && props.onOpenConflicts) {
         syncGroup.push({
           key: 'conflicts',
           icon: 'alert',
@@ -931,8 +931,8 @@ export function MobileView(props: Props) {
         selection={selTools}
         onSearch={() => {
           setDrawerOpen(true);
-          // 抽屉一开就把焦点放进搜索框，少一次点击
-          window.setTimeout(() => document.querySelector<HTMLInputElement>('.m-dr-search input')?.focus(), 120);
+          // 抽屉常驻，手势内直接聚焦，WebView 才能同时唤起键盘。
+          document.querySelector<HTMLInputElement>('.m-dr-search input')?.focus({ preventScroll: true });
         }}
         onCreate={props.onCreateNote}
         onOutline={() => setShowOutline(true)}

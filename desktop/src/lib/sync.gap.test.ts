@@ -221,3 +221,22 @@ describe('已经被旧版本走坏的账本：升级后第一次同步自愈', (
     expect(reconcileWanted(m, now)).toBe(true);
   });
 });
+
+describe('旧服务端跨页增量', () => {
+  it('久未登录的设备按路径只下载最终内容，断线不能跨过缺口', async () => {
+    const files = new Map<string, string>();
+    const m = meta();
+    m.cursor = 9;
+    m.syncedAt = '/vault';
+    m.reconciledAt = Date.now();
+    let offline = true;
+    const { client, calls } = server(stream(), (hash) => offline && hash === 'h-d5');
+    expect((await syncVault(client, m, memIO(files), 'phone', '/vault')).offline).toBe(true);
+    expect(m.cursor).toBe(11);
+    expect(files.has('日常代办.md')).toBe(false);
+    offline = false;
+    await syncVault(client, m, memIO(files), 'phone', '/vault');
+    expect(calls.blobs).toEqual(['h-a', 'h-base', 'h-d5', 'h-z']);
+    expect(m.cursor).toBe(15);
+  });
+});

@@ -251,3 +251,40 @@ function previewLines(content: string, terms: string[], phrase?: string): Previe
   }
   return out;
 }
+
+export interface VaultHit extends SearchHit {
+  folder?: boolean;
+}
+
+export function foldersOf(paths: string[], empty: string[] = []) {
+  const dirs = new Set<string>();
+  for (const path of [...paths, ...empty.map(d => d + '/')]) {
+    for (let i = path.indexOf('/'); i !== -1; i = path.indexOf('/', i + 1)) {
+      dirs.add(path.slice(0, i));
+    }
+  }
+  return dirs;
+}
+
+/** 文件名在正文索引建完之前就能查，独立于附件格式。保留正文预览和高级查询。 */
+export function searchVault(
+  docs: SearchDoc[], paths: string[], dirs: Set<string>, raw: string, limit = 60
+): VaultHit[] {
+  const q = raw.trim().toLowerCase();
+  if (!q) return [];
+  const notes = searchNotes(docs, raw, limit);
+  const byPath = new Map(notes.map(hit => [hit.path, hit]));
+  const hits: VaultHit[] = [];
+  for (const group of [dirs, paths]) {
+    for (const path of group) {
+      const name = (q.includes('/') ? path : path.slice(path.lastIndexOf('/') + 1)).toLowerCase();
+      if (!name.includes(q)) continue;
+      const note = byPath.get(path);
+      hits.push({ path, folder: group === dirs, preview: note?.preview ?? [],
+        score: name === q || name.replace(/\.(md|markdown)$/, '') === q ? 3 : name.startsWith(q) ? 2 : 1 });
+      byPath.delete(path);
+    }
+  }
+  hits.sort((a,b) => b.score - a.score);
+  return [...hits, ...byPath.values()].slice(0, limit);
+}
