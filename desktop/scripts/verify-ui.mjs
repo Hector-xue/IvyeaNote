@@ -1769,7 +1769,7 @@ await new Promise((r) => setTimeout(r, 2600));
 /*
  * 用户原话：「侧边栏这个地方的 UI 布局需要优化一下，感觉不对称，右边的空间有点空。
  * 还感觉占的空间有点高」。这条量三件事：库名行铺满整个侧栏宽度、下拉箭头顶到右边缘、
- * 从侧栏顶端到文件树第一行的高度别超过一行半。
+ * 除了可见搜索框本身，库名和上下留白仍不能超过一行半。
  */
 {
   const head = await evaluate(`(() => {
@@ -1777,24 +1777,30 @@ await new Promise((r) => setTimeout(r, 2600));
     const head = document.querySelector('.side-head');
     const btn = document.querySelector('.vault-btn');
     const chevron = btn?.querySelector('svg');
+    const search = side?.querySelector('.tree-search');
     const firstRow = document.querySelector('.ft-root .ft-file, .ft-root .ft-dir');
-    if (!side || !head || !btn || !firstRow) return null;
+    if (!side || !head || !btn || !firstRow || !search) return null;
     const s = side.getBoundingClientRect(), h = head.getBoundingClientRect();
     const b = btn.getBoundingClientRect(), c = chevron.getBoundingClientRect();
+    const box = search.getBoundingClientRect();
     return {
       sideRight: Math.round(s.right),
       headRight: Math.round(h.right),
       btnRight: Math.round(b.right),
       chevronGap: Math.round(b.right - c.right),
-      // 侧栏顶到文件树第一行：这就是"占多高"
+      searchHeight: Math.round(box.height),
+      searchVisible: box.width > 80 && box.top >= h.bottom && box.bottom <= firstRow.getBoundingClientRect().top
+        && search.innerText.includes('搜索') && getComputedStyle(search).visibility === 'visible',
       toFirstRow: Math.round(firstRow.getBoundingClientRect().top - s.top),
       actionRows: document.querySelectorAll('.sidebar .side-actions').length,
     };
   })()`);
   check('库名那一行铺满侧栏，下拉箭头顶到右边缘（右边不再空半条）',
     !!head && head.chevronGap <= 12 && head.headRight - head.btnRight <= 30, head);
-  check('侧栏顶端到文件树第一行不超过 56px（那行图标已搬去顶栏，剩下的留白也收紧了）',
-    !!head && head.toFirstRow <= 56 && head.actionRows === 0, head);
+  check('库名和文件树之间有一行可见的搜索入口，按钮高度为 32–36px',
+    !!head && head.searchVisible && head.searchHeight >= 32 && head.searchHeight <= 36, head);
+  check('扣除搜索按钮本身，库名到文件树的总高度仍不超过 56px',
+    !!head && head.toFirstRow - head.searchHeight <= 56 && head.actionRows === 0, head);
   await shot('sidebar-head.png');
 }
 

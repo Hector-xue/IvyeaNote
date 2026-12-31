@@ -3072,7 +3072,8 @@ button.st-item:hover {
 
 /* 文件树搜索与图片显示偏好 */
 .tree-search-row, .sp-input-row { display: flex; align-items: center; gap: 4px; flex: none; }
-.tree-search-row { padding: 0 8px 9px; }
+.sidebar:has(> .tree-search-row) { gap: 5px; }
+.tree-search-row { padding: 0 4px; }
 .tree-search, .tree-images {
   display: inline-flex; align-items: center; justify-content: center;
   min-height: 34px; color: var(--muted); border-radius: 8px; font: inherit;
